@@ -1,6 +1,6 @@
 /* ============================================================
-   TRUCK CITY - controls.js  (Fase 3)
-   Setup de dispositivo, HUD, botão contextual e controles mobile.
+   TRUCK CITY - controls.js  (Etapa 1: dificuldade)
+   Setup de dispositivo e dificuldade, HUD, botão contextual e controles mobile.
    ============================================================ */
 (function () {
   'use strict';
@@ -8,9 +8,28 @@
   const $ = (sel) => document.querySelector(sel);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+  /* ---------- DIFICULDADES (Etapa 1) ----------
+     map: qual mapa a dificuldade usa ('classic' = cruz compacta; 'expanded' = mundo gigante).
+     As Etapas 2 e 3 vão ler TC.difficulty para montar o mapa e ajustar velocidade,
+     combustível e recompensas. */
+  const DIFFICULTIES = {
+    easy:   { id: 'easy',   name: 'Fácil',   map: 'classic' },
+    medium: { id: 'medium', name: 'Médio',   map: 'expanded' },
+    hard:   { id: 'hard',   name: 'Difícil', map: 'expanded' },
+  };
+  // ready = o mapa já existe no jogo? (a Etapa 2 troca expanded para true)
+  const MAPS = {
+    classic:  { ready: true },
+    expanded: { ready: false },
+  };
+  const DIFF_KEY = 'truckcity.difficulty.v1';
+
   const TC = (window.TC = {
     device: null,
     mobileMode: null,
+    difficulty: DIFFICULTIES.easy,
+    difficulties: DIFFICULTIES,
+    maps: MAPS,
     input: {
       up: 0, down: 0, left: 0, right: 0,
       gas: 0, brake: 0,
@@ -31,6 +50,7 @@
     setup: $('#setup'),
     stepDevice: $('#step-device'),
     stepMobile: $('#step-mobile'),
+    stepDifficulty: $('#step-difficulty'),
     hud: $('#hud'),
     money: $('#money-val'),
     line: $('#hud-line'),
@@ -60,29 +80,78 @@
 
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // Escolhas feitas no menu inicial (o jogo só começa depois da dificuldade)
+  const pending = { device: null, mode: null };
+
+  function showStep(node) {
+    [el.stepDevice, el.stepMobile, el.stepDifficulty].forEach((n) => {
+      if (n) n.classList.toggle('hidden', n !== node);
+    });
+  }
+
+  function savedDifficulty() {
+    try {
+      const id = localStorage.getItem(DIFF_KEY);
+      return DIFFICULTIES[id] ? id : 'easy';
+    } catch (e) {
+      return 'easy';
+    }
+  }
+
+  // Marca a última dificuldade usada e avisa se o mapa ainda não existe
+  function refreshDifficultyUi() {
+    const last = savedDifficulty();
+    document.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.diff === last);
+    });
+    document.querySelectorAll('.diff-tag').forEach((tag) => {
+      const d = DIFFICULTIES[tag.dataset.for];
+      const ready = MAPS[d.map].ready;
+      tag.textContent = ready ? '' : 'Mapa expandido em desenvolvimento · por enquanto usa o mapa clássico';
+      tag.classList.toggle('hidden', ready);
+    });
+  }
+
+  function openDifficulty(device, mode) {
+    pending.device = device;
+    pending.mode = mode;
+    refreshDifficultyUi();
+    showStep(el.stepDifficulty);
+  }
+
   document.querySelectorAll('[data-device]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.device === 'pc') {
-        begin('pc', null);
+        openDifficulty('pc', null);
       } else {
-        el.stepDevice.classList.add('hidden');
-        el.stepMobile.classList.remove('hidden');
+        showStep(el.stepMobile);
       }
     });
   });
 
   document.querySelectorAll('[data-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => begin('mobile', btn.dataset.mode));
+    btn.addEventListener('click', () => openDifficulty('mobile', btn.dataset.mode));
   });
 
-  $('#btn-back').addEventListener('click', () => {
-    el.stepMobile.classList.add('hidden');
-    el.stepDevice.classList.remove('hidden');
+  document.querySelectorAll('[data-diff]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.diff;
+      if (!DIFFICULTIES[id] || !pending.device) return;
+      try { localStorage.setItem(DIFF_KEY, id); } catch (e) { /* ignora */ }
+      begin(pending.device, pending.mode, id);
+    });
   });
 
-  function begin(device, mode) {
+  $('#btn-back').addEventListener('click', () => showStep(el.stepDevice));
+
+  $('#btn-diff-back').addEventListener('click', () => {
+    showStep(pending.device === 'mobile' ? el.stepMobile : el.stepDevice);
+  });
+
+  function begin(device, mode, diffId) {
     TC.device = device;
     TC.mobileMode = mode;
+    TC.difficulty = DIFFICULTIES[diffId] || DIFFICULTIES.easy;
 
     document.body.classList.add(device === 'mobile' ? 'is-mobile' : 'is-pc');
     el.setup.classList.add('hidden');
@@ -98,6 +167,11 @@
     }
 
     TC.startGame();
+
+    // Mapa expandido ainda não existe (Etapa 2): o jogo abre o mapa clássico
+    if (!MAPS[TC.difficulty.map].ready) {
+      TC.ui.flash('Dificuldade ' + TC.difficulty.name + ': o mapa expandido ainda está em desenvolvimento. Usando o mapa clássico por enquanto.', 6000);
+    }
   }
 
   function bindHold(btn, key) {
