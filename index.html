@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#10161c" />
   <title>TRUCK CITY - Fase 4</title>
-  <!-- ?v=7 evita que o GitHub Pages/navegador sirva arquivos antigos do cache -->
-  <link rel="stylesheet" href="css/style.css?v=7" />
-  <link rel="stylesheet" href="css/extra.css?v=7" />
-  <link rel="stylesheet" href="css/fleet.css?v=7" />
+  <!-- ?v=8 evita que o GitHub Pages/navegador sirva arquivos antigos do cache -->
+  <link rel="stylesheet" href="css/style.css?v=8" />
+  <link rel="stylesheet" href="css/extra.css?v=8" />
+  <link rel="stylesheet" href="css/fleet.css?v=8" />
 </head>
 <body>
 
@@ -30,6 +30,30 @@
       <button class="big" data-mode="buttons">Botões direcionais na tela</button>
       <button class="big" data-mode="wheel">Volante virtual + Pedais</button>
       <button class="ghost" id="btn-back">&larr; Voltar</button>
+    </div>
+
+    <!-- ETAPA 1: escolha de dificuldade (vem depois de PC/Celular) -->
+    <div id="step-difficulty" class="panel hidden">
+      <h1>TRUCK CITY</h1>
+      <p class="question">Escolha a dificuldade</p>
+      <div id="diff-list">
+        <button class="diff-card" data-diff="easy" type="button">
+          <span class="diff-name">F&aacute;cil</span>
+          <span class="diff-desc">Mapa cl&aacute;ssico compacto em formato de cruz. Entregas r&aacute;pidas, ideal para aprender e testar.</span>
+          <span class="diff-tag" data-for="easy"></span>
+        </button>
+        <button class="diff-card" data-diff="medium" type="button">
+          <span class="diff-name">M&eacute;dio</span>
+          <span class="diff-desc">Mapa expandido em escala realista (10 a 20 km). Viagens longas pelas rodovias.</span>
+          <span class="diff-tag" data-for="medium"></span>
+        </button>
+        <button class="diff-card" data-diff="hard" type="button">
+          <span class="diff-name">Dif&iacute;cil</span>
+          <span class="diff-desc">Mapa expandido em escala realista (10 a 20 km), com o maior desafio.</span>
+          <span class="diff-tag" data-for="hard"></span>
+        </button>
+      </div>
+      <button class="ghost" id="btn-diff-back" type="button">&larr; Voltar</button>
     </div>
   </div>
 
@@ -165,16 +189,16 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
-  <script src="js/controls.js?v=7"></script>
-  <script src="js/store.js?v=7"></script>
-  <script src="js/art.js?v=7"></script>
-  <script src="js/art2.js?v=7"></script>
-  <script src="js/traffic.js?v=7"></script>
-  <script src="js/content.js?v=7"></script>
-  <script src="js/fleet.js?v=7"></script>
-  <script src="js/pc.js?v=7"></script>
-  <script src="js/game.js?v=7"></script>
+  <script src="js/controls.js?v=8"></script>
+  <script src="js/store.js?v=8"></script>
+  <script src="js/art.js?v=8"></script>
+  <script src="js/art2.js?v=8"></script>
+  <script src="js/traffic.js?v=8"></script>
+  <script src="js/content.js?v=8"></script>
+  <script src="js/fleet.js?v=8"></script>
+  <script src="js/pc.js?v=8"></script>
+  <script src="js/game.js?v=8"></script>
   <!-- convoy.js precisa carregar DEPOIS do game.js (ele embrulha o TC.startGame) -->
-  <script src="js/convoy.js?v=7"></script>
+  <script src="js/convoy.js?v=8"></script>
 </body>
-</html>
+    </html>
