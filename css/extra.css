@@ -57,6 +57,12 @@ body.phone-owned:not(.is-driving) #btn-action {
 #pc-ui.phone-mode #os-widgets,
 #pc-ui.phone-mode #os-company { display: none; }
 #pc-ui.phone-mode #os-top { padding: 10px 14px 8px; }
+#pc-ui.phone-mode .os-brand { gap: 6px; flex-shrink: 1; }
+#pc-ui.phone-mode .os-logo { width: 24px; height: 24px; flex: 0 0 24px; }
+#pc-ui.phone-mode .os-brand b { font-size: 13px; }
+#pc-ui.phone-mode .os-tray { gap: 4px; }
+#pc-ui.phone-mode .chip { padding: 4px 6px; font-size: 11px; }
+#pc-ui.phone-mode .os-power { flex-basis: 42px; width: 42px; height: 42px; }
 #pc-ui.phone-mode #os-desktop { padding: 18px 12px 90px; }
 #pc-ui.phone-mode #os-icons { grid-template-columns: repeat(3, 1fr); }
 #pc-ui.phone-mode #os-window {
@@ -77,14 +83,23 @@ body.phone-owned:not(.is-driving) #btn-action {
   right: 0;
   bottom: 0;
   transform: none;
-  justify-content: space-around;
+  justify-content: flex-start;
+  max-width: 100%;
   border-radius: 0 0 24px 24px;
   padding: 8px 8px 12px;
 }
+#pc-ui.phone-mode #dock-apps { flex: 1 1 0; }
 #pc-ui.phone-mode .dock-btn .dlbl { display: none; }
 #pc-ui.phone-mode .c-grid,
 #pc-ui.phone-mode .shop-grid { grid-template-columns: 1fr; }
 #pc-ui.phone-mode .app-head h2 { font-size: 19px; }
+
+@media (max-width: 360px) {
+  #pc-ui.phone-mode #os-top { gap: 5px; padding-right: 8px; padding-left: 8px; }
+  #pc-ui.phone-mode .os-tray { gap: 3px; }
+  #pc-ui.phone-mode .chip { padding: 4px 5px; font-size: 10px; }
+  #pc-ui.phone-mode .os-power { flex-basis: 40px; width: 40px; height: 40px; }
+}
 
 /* ---------- Loja e estoque ---------- */
 .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
