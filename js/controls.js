@@ -1,5 +1,5 @@
 /* ============================================================
-   TRUCK CITY - controls.js  (Etapa 1: dificuldade)
+   TRUCK CITY - controls.js  (Etapa 2: dificuldade funcional)
    Setup de dispositivo e dificuldade, HUD, botão contextual e controles mobile.
    ============================================================ */
 (function () {
@@ -8,19 +8,19 @@
   const $ = (sel) => document.querySelector(sel);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  /* ---------- DIFICULDADES (Etapa 1) ----------
-     map: qual mapa a dificuldade usa ('classic' = cruz compacta; 'expanded' = mundo gigante).
-     As Etapas 2 e 3 vão ler TC.difficulty para montar o mapa e ajustar velocidade,
-     combustível e recompensas. */
+  /* ---------- DIFICULDADES ----------
+     map: 'classic' = apenas cidade (cruz compacta)
+          'expanded' = mundo gigante com rodovias, distrito, nova cidade, pedreira, serraria
+     As Etapas 2/3 vão ler TC.difficulty para ajustar tráfego, combustível, recompensas, etc. */
   const DIFFICULTIES = {
-    easy:   { id: 'easy',   name: 'Fácil',   map: 'classic' },
+    easy:   { id: 'easy',   name: 'Fácil',   map: 'classic'  },
     medium: { id: 'medium', name: 'Médio',   map: 'expanded' },
     hard:   { id: 'hard',   name: 'Difícil', map: 'expanded' },
   };
-  // ready = o mapa já existe no jogo? (a Etapa 2 troca expanded para true)
+  // ready = o mapa já existe no jogo?  (Etapa 2: expanded = true)
   const MAPS = {
     classic:  { ready: true },
-    expanded: { ready: false },
+    expanded: { ready: true },   // ← AGORA ESTÁ PRONTO
   };
   const DIFF_KEY = 'truckcity.difficulty.v1';
 
@@ -37,7 +37,7 @@
       action: false,
     },
     ui: {},
-    startGame: function () { console.error('game.js não foi carregado.'); },
+    startGame: function (difficulty) { console.error('game.js não foi carregado.'); },
   });
 
   TC.consumeAction = function () {
@@ -80,7 +80,6 @@
 
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // Escolhas feitas no menu inicial (o jogo só começa depois da dificuldade)
   const pending = { device: null, mode: null };
 
   function showStep(node) {
@@ -98,7 +97,6 @@
     }
   }
 
-  // Marca a última dificuldade usada e avisa se o mapa ainda não existe
   function refreshDifficultyUi() {
     const last = savedDifficulty();
     document.querySelectorAll('[data-diff]').forEach((btn) => {
@@ -166,9 +164,10 @@
       el.help.textContent = 'WASD/Setas: andar e dirigir · E ou Espaço: interagir · Clique: andar até o ponto';
     }
 
-    TC.startGame();
+    // Passa a dificuldade escolhida para o game.js
+    TC.startGame(TC.difficulty);
 
-    // Mapa expandido ainda não existe (Etapa 2): o jogo abre o mapa clássico
+    // Aviso só se o mapa *ainda* não existisse (agora expanded.ready = true)
     if (!MAPS[TC.difficulty.map].ready) {
       TC.ui.flash('Dificuldade ' + TC.difficulty.name + ': o mapa expandido ainda está em desenvolvimento. Usando o mapa clássico por enquanto.', 6000);
     }
