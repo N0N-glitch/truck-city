@@ -46,6 +46,9 @@
     setup: $('#setup'),
     stepDevice: $('#step-device'),
     stepMobile: $('#step-mobile'),
+    stepProfile: $('#step-profile'),
+    stepGameMode: $('#step-game-mode'),
+    stepMultiplayer: $('#step-multiplayer'),
     stepDifficulty: $('#step-difficulty'),
     hud: $('#hud'),
     money: $('#money-val'),
@@ -80,9 +83,35 @@
   const pending = { device: null, mode: null };
 
   function showStep(node) {
-    [el.stepDevice, el.stepMobile, el.stepDifficulty].forEach((n) => {
+    [el.stepDevice, el.stepMobile, el.stepProfile, el.stepGameMode, el.stepMultiplayer, el.stepDifficulty].forEach((n) => {
       if (n) n.classList.toggle('hidden', n !== node);
     });
+  }
+
+  let selectedGameMode = 'adventure';
+  let selectedProfileColor = '#2d7ff9';
+  function profileData() {
+    const d = TC.store && TC.store.data;
+    return d || {
+      playerName: localStorage.getItem('truckcity.profile.player') || 'Jogador',
+      company: localStorage.getItem('truckcity.profile.company') || 'Transportes Aurora',
+      characterColor: localStorage.getItem('truckcity.profile.color') || '#2d7ff9',
+    };
+  }
+  function renderProfile() {
+    const d = profileData();
+    $('#profile-player').value = d.playerName || 'Jogador';
+    $('#profile-company').value = d.company || 'Transportes Aurora';
+    selectedProfileColor = d.characterColor || '#2d7ff9';
+    const colors = TC.store && TC.store.CHARACTER_COLORS ? TC.store.CHARACTER_COLORS : [
+      { color: '#2d7ff9', name: 'Azul' }, { color: '#ef4444', name: 'Vermelho' },
+      { color: '#22c55e', name: 'Verde' }, { color: '#f59e0b', name: 'Amarelo' },
+      { color: '#a855f7', name: 'Roxo' }, { color: '#ec4899', name: 'Rosa' },
+    ];
+    $('#profile-colors').innerHTML = '<legend>Cor do personagem</legend>' + colors.map((c) =>
+      '<button type="button" class="color-choice' + (c.color === selectedProfileColor ? ' selected' : '') +
+      '" style="background:' + c.color + '" data-profile-color="' + c.color + '" title="' + c.name + '" aria-label="' + c.name + '"></button>'
+    ).join('');
   }
 
   function savedDifficulty() {
@@ -114,11 +143,17 @@
     refreshDifficultyUi();
     showStep(el.stepDifficulty);
   }
+  function openProfile(device, mode) {
+    pending.device = device;
+    pending.mode = mode;
+    renderProfile();
+    showStep(el.stepProfile);
+  }
 
   document.querySelectorAll('[data-device]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.device === 'pc') {
-        openDifficulty('pc', null);
+        openProfile('pc', null);
       } else {
         showStep(el.stepMobile);
       }
@@ -126,8 +161,59 @@
   });
 
   document.querySelectorAll('[data-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => openDifficulty('mobile', btn.dataset.mode));
+    btn.addEventListener('click', () => openProfile('mobile', btn.dataset.mode));
   });
+
+  $('#profile-colors').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-profile-color]');
+    if (!b) return;
+    selectedProfileColor = b.dataset.profileColor;
+    document.querySelectorAll('[data-profile-color]').forEach((x) => x.classList.toggle('selected', x === b));
+  });
+  $('#btn-profile-save').addEventListener('click', () => {
+    const player = $('#profile-player').value;
+    const company = $('#profile-company').value;
+    let result;
+    if (TC.store && TC.store.setProfile) result = TC.store.setProfile(player, company);
+    else {
+      if (player.trim().length < 2 || company.trim().length < 3) result = { ok: false, msg: 'Preencha nome do jogador e construtora.' };
+      else {
+        try {
+          localStorage.setItem('truckcity.profile.player', player.trim());
+          localStorage.setItem('truckcity.profile.company', company.trim());
+        } catch (_) {}
+        result = { ok: true };
+      }
+    }
+    if (!result.ok) { alert(result.msg); return; }
+    if (TC.store && TC.store.data) {
+      TC.store.data.characterColor = selectedProfileColor;
+      if (TC.store.data.characterColorsOwned.indexOf(selectedProfileColor) === -1) TC.store.data.characterColorsOwned.push(selectedProfileColor);
+      TC.store.touch();
+      TC.store.save();
+    } else {
+      try { localStorage.setItem('truckcity.profile.color', selectedProfileColor); } catch (_) {}
+    }
+    showStep(el.stepGameMode);
+  });
+  $('#btn-profile-back').addEventListener('click', () => {
+    showStep(pending.device === 'mobile' ? el.stepMobile : el.stepDevice);
+  });
+  document.querySelectorAll('[data-game-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedGameMode = btn.dataset.gameMode;
+      document.querySelectorAll('[data-game-mode]').forEach((x) => x.classList.toggle('selected', x === btn));
+      const multiplayer = selectedGameMode === 'multiplayer';
+      $('#mode-copy').innerHTML = multiplayer
+        ? '<b>Até 3 jogadores</b><span>Crie uma sala ou entre por código. O host controla a regra da partida e até 2 convidados podem participar.</span>'
+        : '<b>Modo clássico solo</b><span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span>';
+    });
+  });
+  $('#btn-mode-continue').addEventListener('click', () => {
+    if (selectedGameMode === 'multiplayer') showStep(el.stepMultiplayer);
+    else openDifficulty(pending.device, pending.mode);
+  });
+  $('#btn-mode-back').addEventListener('click', () => showStep(el.stepProfile));
 
   document.querySelectorAll('[data-diff]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -141,7 +227,11 @@
   $('#btn-back').addEventListener('click', () => showStep(el.stepDevice));
 
   $('#btn-diff-back').addEventListener('click', () => {
-    showStep(pending.device === 'mobile' ? el.stepMobile : el.stepDevice);
+    showStep(el.stepGameMode);
+  });
+  $('#btn-mp-back').addEventListener('click', () => {
+    if (TC.multiplayer) TC.multiplayer.disconnect();
+    showStep(el.stepGameMode);
   });
 
   function begin(device, mode, diffId) {
@@ -165,6 +255,9 @@
     TC.startGame();
 
   }
+  TC.beginMultiplayer = function (diffId) {
+    begin(pending.device || 'pc', pending.mode, diffId || 'easy');
+  };
 
   function bindHold(btn, key) {
     const release = () => {

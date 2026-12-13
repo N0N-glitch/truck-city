@@ -32,6 +32,65 @@
       <button class="ghost" id="btn-back">&larr; Voltar</button>
     </div>
 
+    <div id="step-profile" class="panel profile-panel hidden">
+      <h1>Seu Perfil</h1>
+      <p class="question">Defina sua identidade no jogo</p>
+      <label>Nome do Jogador<input id="profile-player" type="text" maxlength="24" autocomplete="nickname" /></label>
+      <label>Nome da Construtora<input id="profile-company" type="text" maxlength="24" autocomplete="organization" /></label>
+      <fieldset id="profile-colors" class="profile-colors">
+        <legend>Cor do personagem</legend>
+      </fieldset>
+      <button class="big" id="btn-profile-save" type="button">Salvar e continuar</button>
+      <button class="ghost" id="btn-profile-back" type="button">&larr; Voltar</button>
+    </div>
+
+    <div id="step-game-mode" class="panel mode-panel hidden">
+      <h1>Escolha o modo</h1>
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab selected" data-game-mode="adventure" type="button">Modo Aventura</button>
+        <button class="mode-tab" data-game-mode="multiplayer" type="button">Modo Multiplayer</button>
+      </div>
+      <div class="mode-copy" id="mode-copy">
+        <b>Modo clássico solo</b>
+        <span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span>
+      </div>
+      <button class="big" id="btn-mode-continue" type="button">Continuar</button>
+      <button class="ghost" id="btn-mode-back" type="button">&larr; Voltar</button>
+    </div>
+
+    <div id="step-multiplayer" class="panel multiplayer-panel hidden">
+      <h1>Multiplayer</h1>
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab selected" data-mp-action="join" type="button">Entrar em Sala</button>
+        <button class="mode-tab" data-mp-action="create" type="button">Criar Sala</button>
+      </div>
+      <div id="mp-join" class="mp-view">
+        <label>Código da sala<input id="mp-room-code" type="text" maxlength="10" placeholder="TRUCK-1234" autocomplete="off" /></label>
+        <button class="big" id="btn-mp-join" type="button">Conectar</button>
+      </div>
+      <div id="mp-create" class="mp-view hidden">
+        <div class="room-code-row"><span>Código da sala</span><b id="mp-room-code-display">--</b><button class="btn" id="btn-mp-copy" type="button">Copiar</button></div>
+        <div class="mp-rule">
+          <label><input type="radio" name="mp-rule" value="zero" checked /> Começar do Zero</label>
+          <label><input type="radio" name="mp-rule" value="shared" /> Carreira Compartilhada</label>
+        </div>
+        <div class="mp-difficulty" aria-label="Dificuldade">
+          <button type="button" data-mp-diff="easy" class="mode-tab selected">Fácil</button>
+          <button type="button" data-mp-diff="medium" class="mode-tab">Médio</button>
+          <button type="button" data-mp-diff="hard" class="mode-tab">Difícil</button>
+        </div>
+        <button class="big" id="btn-mp-host-start" type="button">Criar sala</button>
+      </div>
+      <div id="mp-lobby" class="mp-lobby hidden">
+        <h2>Sala <span id="mp-lobby-code"></span></h2>
+        <div id="mp-player-list"></div>
+        <button class="big" id="btn-mp-start" type="button">Começar a partida</button>
+        <span id="mp-lobby-state"></span>
+      </div>
+      <p id="mp-status" class="mp-status"></p>
+      <button class="ghost" id="btn-mp-back" type="button">&larr; Voltar</button>
+    </div>
+
     <!-- ETAPA 1: escolha de dificuldade (vem depois de PC/Celular) -->
     <div id="step-difficulty" class="panel hidden">
       <h1>TRUCK CITY</h1>
@@ -194,8 +253,10 @@
   <script src="js/content.js?v=8"></script>
   <script src="js/fleet.js?v=8"></script>
   <script src="js/pc.js?v=8"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
   <script src="js/game.js?v=8"></script>
   <!-- convoy.js precisa carregar DEPOIS do game.js (ele embrulha o TC.startGame) -->
   <script src="js/convoy.js?v=8"></script>
+  <script src="js/multiplayer.js?v=8"></script>
 </body>
     </html>
