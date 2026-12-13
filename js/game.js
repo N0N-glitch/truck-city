@@ -16,6 +16,10 @@
   const ART = TC.art;
   const ART2 = TC.art2;
   const STORE = TC.store;
+  let DIFFICULTY_ID = 'easy';
+  let EXPANDED_MAP = false;
+  let NEWCITY_SCALE = 1;
+  let RING_SIZE = 4200;
 
   /* ================= CONFIGURAÇÃO (ajuste aqui) ================= */
 
@@ -99,7 +103,6 @@
       dead: 'Fim da estrada. A volta para a cidade fica a oeste.',
     },
   };
-
   /* ----- Portais de teleporte (coordenadas LOCAIS do segmento) -----
      edge: borda do portal (N/S/E/W); min..max: trecho da borda (a rua);
      arrive: chegada no segmento destino (axis = eixo da posição lateral preservada);
@@ -124,7 +127,6 @@
     { seg: 'quarry',  edge: 'E', min: 300, max: 500, to: 'city', arrive: { x: 170,  y: 1030, axis: 'y' }, spread: 30 },
     { seg: 'sawmill', edge: 'W', min: 300, max: 500, to: 'city', arrive: { x: 1830, y: 970,  axis: 'y' }, spread: 30 },
   ];
-
   /* ----- Zonas de carga/entrega (coordenadas absolutas do mundo) ----- */
   const ZONES = {
     cargo:     { seg: 'city',     x: 1180,                         y: 1110, w: 300, h: 170, color: 0xffd400, label: 'ZONA DE CARGA' },
@@ -136,6 +138,49 @@
     sawmill:   { seg: 'sawmill',  x: SEGMENTS.sawmill.ox + 1900,   y: 520,  w: 300, h: 170, color: 0x2ecc71, label: 'SERRARIA' },
   };
   const ZONE_KEYS = Object.keys(ZONES);
+
+  function configureMapForDifficulty(id) {
+    DIFFICULTY_ID = id === 'medium' || id === 'hard' ? id : 'easy';
+    EXPANDED_MAP = DIFFICULTY_ID !== 'easy';
+    NEWCITY_SCALE = DIFFICULTY_ID === 'hard' ? 5.5 : DIFFICULTY_ID === 'medium' ? 3 : 1;
+    RING_SIZE = DIFFICULTY_ID === 'hard' ? 6000 : 4200;
+
+    SEGMENTS.newcity.h = 1600 * NEWCITY_SCALE;
+    ZONES.build.y = 520 * NEWCITY_SCALE;
+    ZONES.build.h = 170 * NEWCITY_SCALE;
+
+    for (let i = PORTALS.length - 1; i >= 0; i--) {
+      if (PORTALS[i].seg === 'ring' || PORTALS[i].to === 'ring') PORTALS.splice(i, 1);
+    }
+    if (SEGMENTS.ring) delete SEGMENTS.ring;
+
+    const newCityEntrance = PORTALS.find((p) => p.seg === 'brn' && p.to === 'newcity');
+    newCityEntrance.arrive.y = 1430 * NEWCITY_SCALE;
+    if (!EXPANDED_MAP) return;
+
+    SEGMENTS.ring = {
+      id: 'ring', name: 'ANEL VIÁRIO', sub: 'Conexão regional · cidades e áreas logísticas',
+      ox: 28000, oy: 0, w: RING_SIZE, h: RING_SIZE, padX: 0, padY: 0,
+      dead: 'Fim do anel viário. Siga pelas conexões sinalizadas.',
+    };
+
+    const ring = SEGMENTS.ring;
+    const mid = ring.w / 2;
+    const far = ring.w * 0.7;
+    const span = 100;
+    PORTALS.push(
+      { seg: 'city', edge: 'E', min: 1200, max: 1360, to: 'ring', arrive: { x: 300, y: 1280, heading: -Math.PI / 2 }, spread: 0 },
+      { seg: 'ring', edge: 'W', min: 1200, max: 1360, to: 'city', arrive: { x: 1830, y: 1280, heading: 0 }, spread: 0 },
+      { seg: 'district', edge: 'E', min: 900, max: 1100, to: 'ring', arrive: { x: mid, y: 300, heading: 0 }, spread: 0 },
+      { seg: 'ring', edge: 'N', min: mid - span, max: mid + span, to: 'district', arrive: { x: 1430, y: 1000, heading: 0 }, spread: 0 },
+      { seg: 'newcity', edge: 'E', min: 700 * NEWCITY_SCALE, max: 880 * NEWCITY_SCALE, to: 'ring', arrive: { x: mid + span * 2, y: ring.h - 300, heading: 0 }, spread: 0 },
+      { seg: 'ring', edge: 'S', min: mid + span, max: mid + span * 3, to: 'newcity', arrive: { x: 1430, y: 790 * NEWCITY_SCALE, heading: 0 }, spread: 0 },
+      { seg: 'quarry', edge: 'W', min: 300, max: 500, to: 'ring', arrive: { x: ring.w - 300, y: far, heading: -Math.PI / 2 }, spread: 0 },
+      { seg: 'ring', edge: 'E', min: far - span, max: far + span, to: 'quarry', arrive: { x: 2230, y: 400, heading: Math.PI }, spread: 0 },
+      { seg: 'sawmill', edge: 'E', min: 300, max: 500, to: 'ring', arrive: { x: 300, y: far, heading: -Math.PI / 2 }, spread: 0 },
+      { seg: 'ring', edge: 'W', min: far - span, max: far + span, to: 'sawmill', arrive: { x: 170, y: 400, heading: 0 }, spread: 0 }
+    );
+  }
 
   /* ----- Escritório e sala interna ----- */
   const OFFICE = CFG.office;
@@ -234,7 +279,7 @@
       this.interaction = null;
       this.zoneInside = {};
       this.zoneGfx = {};
-      this.solids = { city: [], br: [], district: [], brn: [], newcity: [], quarry: [], sawmill: [] };
+      this.solids = { city: [], br: [], district: [], brn: [], newcity: [], quarry: [], sawmill: [], ring: [] };
       this.inSolids = [];
       this.portalCooldown = 0;
       this.noticeCooldown = 0;
@@ -264,12 +309,16 @@
       this.buildNewCity();
       this.buildYard(SEGMENTS.quarry, {
         ground: 'tex-dirt', deadWest: true, prop: 'tex-quarry', propX: 80,
-        zone: 'quarry', sign: 'PEDREIRA SÃO JORGE',
+        zone: 'quarry', sign: 'PEDREIRA SÃO JORGE', openWest: EXPANDED_MAP,
       });
       this.buildYard(SEGMENTS.sawmill, {
         ground: 'tex-grass', deadWest: false, prop: 'tex-sawmill', propX: 1620,
-        zone: 'sawmill', sign: 'SERRARIA PINHEIRO', trees: true,
+        zone: 'sawmill', sign: 'SERRARIA PINHEIRO', trees: true, openEast: EXPANDED_MAP,
       });
+      if (EXPANDED_MAP) {
+        this.buildRingRoad();
+        this.buildExpansionConnections();
+      }
       this.buildIndoor();
 
       this.createTruck();
@@ -389,7 +438,7 @@
       CFG.hedges.forEach((h) => this.addSolid(sol, h.x, h.y, h.w, h.h));
 
       // árvores (copa acima do caminhão, tronco sólido)
-      TREES.forEach((p) => {
+      TREES.filter((p) => !(EXPANDED_MAP && p[0] === 1900 && p[1] === 1300)).forEach((p) => {
         this.add.image(p[0], p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
         this.addSolid(sol, p[0] - 17, p[1] - 17, 34, 34);
       });
@@ -431,6 +480,13 @@
       this.addSign(1830, 860, 'SERRARIA ▶');
       this.addSign(700, 1760, '▼ BR-116 SUL · DISTRITO INDUSTRIAL');
       this.addSign(1540, 1760, '▼ BR-116 SUL');
+      if (EXPANDED_MAP) {
+        this.add.tileSprite(1600, 1200, 400, 160, 'tex-asphalt').setOrigin(0).setDepth(1);
+        const marks = this.add.graphics().setDepth(2);
+        marks.fillStyle(0xe8d44d, 1);
+        for (let x = 1620; x < 1980; x += 80) marks.fillRect(x, 1278, 40, 4);
+        this.addSign(1800, 1170, 'ANEL VIÁRIO ▶');
+      }
     }
 
     makeZone(key) {
@@ -658,58 +714,61 @@
       const ox = S.ox;
       const oy = S.oy;
       const sol = this.solids.newcity;
+      const scaleY = NEWCITY_SCALE;
+      const Y = (value) => value * scaleY;
 
       // terra batida em volta (cobre a margem extra da câmera)
       this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-dirt').setOrigin(0).setDepth(0);
 
       // ruas: entrada (sul) e via do canteiro
-      this.add.tileSprite(ox + 700, oy + 700, 200, 900, 'tex-asphalt').setOrigin(0).setDepth(1);
-      this.add.tileSprite(ox + 60, oy + 700, 1480, 180, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + 700, oy + Y(700), 200, Y(900), 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + 60, oy + Y(700), 1480, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
 
       const g = this.add.graphics().setDepth(2);
       // quadras planejadas da futura cidade (linhas de topografia)
       g.lineStyle(3, 0xffffff, 0.14);
-      for (let x = 80; x <= 1520; x += 220) g.lineBetween(ox + x, oy + 500, ox + x, oy + 690);
-      for (let x = 780; x <= 1520; x += 190) g.lineBetween(ox + x, oy + 20, ox + x, oy + 500);
+      for (let x = 80; x <= 1520; x += 220) g.lineBetween(ox + x, oy + Y(500), ox + x, oy + Y(690));
+      for (let x = 780; x <= 1520; x += 190) g.lineBetween(ox + x, oy + Y(20), ox + x, oy + Y(500));
       // marcações das ruas
       g.fillStyle(0xe8d44d, 1);
       for (let x = 60; x < 1540; x += 80) {
         if (x + 40 > 700 && x < 900) continue;
-        g.fillRect(ox + x, oy + 788, 40, 4);
+        g.fillRect(ox + x, oy + Y(788), 40, Y(4));
       }
-      for (let y = 880; y < 1600; y += 80) g.fillRect(ox + 798, oy + y, 4, 40);
+      for (let y = 880; y < 1600; y += 80) g.fillRect(ox + 798, oy + Y(y), 4, Y(40));
       g.fillStyle(0xf2f2f2, 0.8);
-      g.fillRect(ox + 706, oy + 880, 4, 720);
-      g.fillRect(ox + 890, oy + 880, 4, 720);
-      g.fillRect(ox + 60, oy + 706, 640, 4);
-      g.fillRect(ox + 900, oy + 706, 640, 4);
+      g.fillRect(ox + 706, oy + Y(880), 4, Y(720));
+      g.fillRect(ox + 890, oy + Y(880), 4, Y(720));
+      g.fillRect(ox + 60, oy + Y(706), 640, Y(4));
+      g.fillRect(ox + 900, oy + Y(706), 640, Y(4));
 
       this.makeZone('build');
 
       // canteiro de obras (cercado, sólido) com guindastes
-      this.add.image(ox + 70, oy + 60, 'tex-site').setOrigin(0).setDepth(4);
-      this.addSolid(sol, ox + 70, oy + 60, 640, 420);
-      [[250, 220], [520, 330]].forEach((p) => this.add.image(ox + p[0] + 70, oy + p[1] + 60, 'tex-crane').setDepth(15));
+      this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setScale(1, scaleY).setDepth(4);
+      this.addSolid(sol, ox + 70, oy + Y(60), 640, Y(420));
+      [[250, 220], [520, 330]].forEach((p) => this.add.image(ox + p[0] + 70, oy + Y(p[1] + 60), 'tex-crane').setScale(1, scaleY).setDepth(15));
 
       // pilhas de material (areia e brita)
       const m = this.add.graphics().setDepth(4);
       [[1350, 250, 0xd9c07a], [1120, 160, 0xb0aca4]].forEach((p) => {
         m.fillStyle(0x000000, 0.22);
-        m.fillCircle(ox + p[0] + 6, oy + p[1] + 8, 62);
+        m.fillEllipse(ox + p[0] + 6, oy + Y(p[1] + 8), 124, Y(124));
         m.fillStyle(p[2], 1);
-        m.fillCircle(ox + p[0], oy + p[1], 62);
+        m.fillEllipse(ox + p[0], oy + Y(p[1]), 124, Y(124));
         m.fillStyle(0xffffff, 0.2);
-        m.fillCircle(ox + p[0] - 12, oy + p[1] - 12, 30);
-        this.addSolid(sol, ox + p[0] - 56, oy + p[1] - 56, 112, 112);
+        m.fillEllipse(ox + p[0] - 12, oy + Y(p[1] - 12), 60, Y(60));
+        this.addSolid(sol, ox + p[0] - 56, oy + Y(p[1] - 56), 112, Y(112));
       });
 
       this.add
-        .text(ox + 1180, oy + 420, 'NOVA CIDADE\nEM CONSTRUÇÃO', {
+        .text(ox + 1180, oy + Y(420), 'NOVA CIDADE\nEM CONSTRUÇÃO', {
           fontFamily: 'monospace', fontSize: '24px', fontStyle: 'bold', color: '#ffffff', align: 'center',
           backgroundColor: '#b8431f', padding: { x: 12, y: 8 },
         })
         .setOrigin(0.5).setDepth(6);
-      this.addSign(ox + 800, oy + 1480, '▼ BR-116 · TRUCK CITY');
+      this.addSign(ox + 800, oy + Y(1480), '▼ BR-116 · TRUCK CITY');
+      if (EXPANDED_MAP) this.add.tileSprite(ox + 1540, oy + Y(700), 60, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
     }
 
     /* ---------------- ESTRADAS RURAIS (Pedreira e Serraria) ---------------- */
@@ -730,10 +789,13 @@
       for (let x = 0; x < S.w; x += 80) g.fillRect(ox + x, oy + 398, 40, 4);
 
       // cancela listrada no fim da estrada
-      const bx = o.deadWest ? ox : ox + S.w - 16;
-      for (let i = 0; i < 10; i++) {
-        g.fillStyle(i % 2 ? 0xffffff : 0xe74c3c, 1);
-        g.fillRect(bx, oy + 300 + i * 20, 16, 20);
+      const openEnd = EXPANDED_MAP && (o.deadWest ? o.openWest : o.openEast);
+      if (!openEnd) {
+        const bx = o.deadWest ? ox : ox + S.w - 16;
+        for (let i = 0; i < 10; i++) {
+          g.fillStyle(i % 2 ? 0xffffff : 0xe74c3c, 1);
+          g.fillRect(bx, oy + 300 + i * 20, 16, 20);
+        }
       }
 
       // instalações (pedreira ou serraria) ao norte da estrada
@@ -750,6 +812,58 @@
           this.addSolid(sol, ox + x - 17, ty - 17, 34, 34);
         }
       }
+    }
+
+    /* ---------------- ANEL VIÁRIO E ACESSOS REGIONAIS ---------------- */
+    buildRingRoad() {
+      const S = SEGMENTS.ring;
+      const ox = S.ox;
+      const oy = S.oy;
+      const size = S.w;
+      const roadW = 320;
+
+      this.addSolid(this.solids.ring, ox + roadW, oy + roadW, size - 2 * roadW, size - 2 * roadW);
+      this.add.tileSprite(ox, oy, size, size, 'tex-grass').setOrigin(0).setDepth(0);
+      this.add.tileSprite(ox, oy, size, roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox, oy + size - roadW, size, roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox, oy + roadW, roadW, size - 2 * roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + size - roadW, oy + roadW, roadW, size - 2 * roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
+
+      const marks = this.add.graphics().setDepth(2);
+      marks.fillStyle(0xe8d44d, 0.95);
+      for (let x = 24; x < size - 24; x += 80) {
+        marks.fillRect(ox + x, oy + roadW / 2 - 2, 40, 4);
+        marks.fillRect(ox + x, oy + size - roadW / 2 - 2, 40, 4);
+      }
+      for (let y = roadW + 24; y < size - roadW; y += 80) {
+        marks.fillRect(ox + roadW / 2 - 2, oy + y, 4, 40);
+        marks.fillRect(ox + size - roadW / 2 - 2, oy + y, 4, 40);
+      }
+
+      this.addSign(ox + size / 2, oy + roadW / 2, 'DISTRITO INDUSTRIAL');
+      this.addSign(ox + size * 0.65, oy + size - roadW / 2, 'NOVA CIDADE');
+      this.addSign(ox + roadW / 2, oy + size * 0.34, 'TRUCK CITY');
+      this.addSign(ox + size - roadW / 2, oy + size * 0.7, 'ÁREAS RURAIS');
+      this.add
+        .text(ox + size / 2, oy + size / 2, 'ANEL VIÁRIO\nTRUCK CITY', {
+          fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold', color: '#ffffff',
+          align: 'center', stroke: '#1d2733', strokeThickness: 5,
+        })
+        .setOrigin(0.5).setDepth(5).setAlpha(0.9);
+    }
+
+    buildExpansionConnections() {
+      const district = SEGMENTS.district;
+      const ox = district.ox;
+      const oy = district.oy;
+      this.add.tileSprite(ox + 800, oy + 620, 200, 380, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + 800, oy + 900, district.w - 800, 200, 'tex-asphalt').setOrigin(0).setDepth(1);
+
+      const marks = this.add.graphics().setDepth(2);
+      marks.fillStyle(0xe8d44d, 1);
+      for (let y = 640; y < 1000; y += 80) marks.fillRect(ox + 898, oy + y, 4, 40);
+      for (let x = 820; x < district.w - 20; x += 80) marks.fillRect(ox + x, oy + 998, 40, 4);
+      this.addSign(ox + 1280, oy + 870, 'ANEL VIÁRIO ▶');
     }
 
     /* ---------------- SALA INTERNA ---------------- */
@@ -1224,6 +1338,7 @@
         let ny = to.oy + p.arrive.y;
         if (p.arrive.axis === 'x') nx += off;
         else ny += off;
+        if (typeof p.arrive.heading === 'number') t.heading = p.arrive.heading;
 
         t.cx = nx;
         t.cy = ny;
@@ -1708,6 +1823,7 @@
 
   /* ================= INICIALIZAÇÃO ================= */
   TC.startGame = function () {
+    configureMapForDifficulty(TC.difficulty && TC.difficulty.id);
     new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'game-container',

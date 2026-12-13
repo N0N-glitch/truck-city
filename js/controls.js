@@ -8,19 +8,15 @@
   const $ = (sel) => document.querySelector(sel);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  /* ---------- DIFICULDADES (Etapa 1) ----------
-     map: qual mapa a dificuldade usa ('classic' = cruz compacta; 'expanded' = mundo gigante).
-     As Etapas 2 e 3 vão ler TC.difficulty para montar o mapa e ajustar velocidade,
-     combustível e recompensas. */
+  /* ---------- DIFICULDADES ---------- */
   const DIFFICULTIES = {
     easy:   { id: 'easy',   name: 'Fácil',   map: 'classic' },
     medium: { id: 'medium', name: 'Médio',   map: 'expanded' },
     hard:   { id: 'hard',   name: 'Difícil', map: 'expanded' },
   };
-  // ready = o mapa já existe no jogo? (a Etapa 2 troca expanded para true)
   const MAPS = {
     classic:  { ready: true },
-    expanded: { ready: false },
+    expanded: { ready: true },
   };
   const DIFF_KEY = 'truckcity.difficulty.v1';
 
@@ -98,7 +94,7 @@
     }
   }
 
-  // Marca a última dificuldade usada e avisa se o mapa ainda não existe
+  // Marca a última dificuldade usada.
   function refreshDifficultyUi() {
     const last = savedDifficulty();
     document.querySelectorAll('[data-diff]').forEach((btn) => {
@@ -168,10 +164,6 @@
 
     TC.startGame();
 
-    // Mapa expandido ainda não existe (Etapa 2): o jogo abre o mapa clássico
-    if (!MAPS[TC.difficulty.map].ready) {
-      TC.ui.flash('Dificuldade ' + TC.difficulty.name + ': o mapa expandido ainda está em desenvolvimento. Usando o mapa clássico por enquanto.', 6000);
-    }
   }
 
   function bindHold(btn, key) {
