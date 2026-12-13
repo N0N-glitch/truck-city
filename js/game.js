@@ -1176,14 +1176,22 @@
         this.cargoKey = key;
         this.drawCargo(key);
       }
+      const playerCol = STORE.data.characterColor || '#2d7ff9';
+      if (this.playerBody && this.playerColor !== playerCol) {
+        this.playerColor = playerCol;
+        this.playerBody.setFillStyle(Phaser.Display.Color.HexStringToColor(playerCol).color);
+      }
     }
 
     /* ---------------- PERSONAGEM ---------------- */
     createPlayer() {
       const shadow = this.add.ellipse(2, 3, 24, 22, 0x000000, 0.25);
-      const body = this.add.circle(0, 0, PLAYER.radius, 0x2d7ff9).setStrokeStyle(2, 0xffffff);
+      const playerColor = STORE.data.characterColor || '#2d7ff9';
+      const body = this.add.circle(0, 0, PLAYER.radius, Phaser.Display.Color.HexStringToColor(playerColor).color).setStrokeStyle(2, 0xffffff);
       const nose = this.add.rectangle(9, 0, 8, 4, 0xffffff);
       this.p = this.add.container(0, 0, [shadow, body, nose]).setDepth(20).setVisible(false);
+      this.playerBody = body;
+      this.playerColor = playerColor;
 
       this.marker = this.add
         .circle(0, 0, 10, 0xffffff, 0.15)

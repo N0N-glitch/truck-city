@@ -50,6 +50,15 @@
     { color: '#2b2f36', name: 'Grafite' },
   ];
   const PAINT_COST = 200;
+  const CHARACTER_COLORS = [
+    { color: '#2d7ff9', name: 'Azul' },
+    { color: '#ef4444', name: 'Vermelho' },
+    { color: '#22c55e', name: 'Verde' },
+    { color: '#f59e0b', name: 'Amarelo' },
+    { color: '#a855f7', name: 'Roxo' },
+    { color: '#ec4899', name: 'Rosa' },
+  ];
+  const CHARACTER_COLOR_COST = 500;
 
   const LEVEL_STEP = 3;   // a cada 3 entregas sobe 1 nível
   const MAX_LEVEL = 5;
@@ -60,6 +69,9 @@
     return {
       v: 3,
       company: 'Transportes Aurora',
+      playerName: 'Jogador',
+      characterColor: '#2d7ff9',
+      characterColorsOwned: ['#2d7ff9'],
       money: 500,
       earned: 0,
       spent: 0,
@@ -88,6 +100,9 @@
       d.upgrades = Object.assign({ engine: 0, brakes: 0, steering: 0 }, s.upgrades || {});
       if (!Array.isArray(d.log)) d.log = [];
       if (!Array.isArray(d.history)) d.history = [];
+      if (typeof d.playerName !== 'string' || !d.playerName) d.playerName = 'Jogador';
+      if (typeof d.characterColor !== 'string') d.characterColor = '#2d7ff9';
+      if (!Array.isArray(d.characterColorsOwned) || !d.characterColorsOwned.length) d.characterColorsOwned = [d.characterColor];
       if (!Array.isArray(d.paintsOwned) || !d.paintsOwned.length) d.paintsOwned = [d.paint];
       if (d.mission && !contractById(d.mission.id)) d.mission = null; // contrato inexistente
       return d;
@@ -103,6 +118,8 @@
 
   const subs = [];
   let dirty = false;
+  let multiplayerSnapshot = null;
+  let multiplayerActive = false;
 
   const store = {
     DEST: DEST,
@@ -110,6 +127,8 @@
     UPGRADES: UPGRADES,
     PAINTS: PAINTS,
     PAINT_COST: PAINT_COST,
+    CHARACTER_COLORS: CHARACTER_COLORS,
+    CHARACTER_COLOR_COST: CHARACTER_COLOR_COST,
     PHONE_PRICE: PHONE_PRICE,
     MAX_LEVEL: MAX_LEVEL,
     LEVEL_STEP: LEVEL_STEP,
@@ -131,14 +150,80 @@
     markDirty: function () { dirty = true; },
 
     save: function () {
+      if (multiplayerActive) {
+        dirty = false;
+        return;
+      }
       try { localStorage.setItem(KEY, JSON.stringify(store.data)); } catch (e) { /* ignora */ }
       dirty = false;
     },
 
     reset: function () {
-      store.data = fresh();
+      const identity = store.data ? {
+        playerName: store.data.playerName,
+        company: store.data.company,
+        characterColor: store.data.characterColor,
+        characterColorsOwned: (store.data.characterColorsOwned || []).slice(),
+      } : null;
+      store.data = identity ? Object.assign(fresh(), identity) : fresh();
       store.save();
       store.touch();
+    },
+
+    beginMultiplayer: function (rule) {
+      if (!multiplayerActive) multiplayerSnapshot = JSON.stringify(store.data);
+      multiplayerActive = true;
+      if (rule === 'zero') {
+        const identity = {
+          playerName: store.data.playerName,
+          company: store.data.company,
+          characterColor: store.data.characterColor,
+          characterColorsOwned: store.data.characterColorsOwned.slice(),
+        };
+        store.data = Object.assign(fresh(), identity);
+        store.touch();
+      }
+      return true;
+    },
+
+    endMultiplayer: function () {
+      if (!multiplayerActive) return;
+      if (multiplayerSnapshot) {
+        try { store.data = JSON.parse(multiplayerSnapshot); } catch (e) { store.data = fresh(); }
+      }
+      multiplayerSnapshot = null;
+      multiplayerActive = false;
+      store.save();
+      store.touch();
+    },
+
+    isMultiplayerSession: function () { return multiplayerActive; },
+
+    setProfile: function (playerName, companyName) {
+      const player = String(playerName || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+      const company = String(companyName || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (player.length < 2) return { ok: false, msg: 'Use pelo menos 2 caracteres no nome do jogador.' };
+      if (company.length < 3) return { ok: false, msg: 'Use pelo menos 3 caracteres no nome da construtora.' };
+      store.data.playerName = player;
+      store.data.company = company;
+      store.touch();
+      store.save();
+      return { ok: true, msg: 'Perfil atualizado!' };
+    },
+
+    setCharacterColor: function (color) {
+      if (store.data.characterColor === color) return { ok: true, msg: 'Essa já é a cor atual.' };
+      if (TC.multiplayer && TC.multiplayer.isColorOccupied && TC.multiplayer.isColorOccupied(color)) {
+        return { ok: false, msg: 'Esta cor já está em uso por outro jogador da sala.' };
+      }
+      if (store.data.characterColorsOwned.indexOf(color) === -1) {
+        if (!store.spend(CHARACTER_COLOR_COST, 'Cor do personagem')) return { ok: false, msg: 'Saldo insuficiente.' };
+        store.data.characterColorsOwned.push(color);
+      }
+      store.data.characterColor = color;
+      store.touch();
+      store.save();
+      return { ok: true, msg: 'Cor do personagem aplicada!' };
     },
 
     /* ----- nível / reputação ----- */

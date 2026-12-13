@@ -317,6 +317,17 @@
         '</div>' +
         gear.map(gearCard).join('') +
       '</div>';
+    h += '<div class="fleet-sec">COR DO PERSONAGEM</div><div class="character-colors">';
+    h += S.CHARACTER_COLORS.map((c) => {
+      const owned = d.characterColorsOwned.indexOf(c.color) !== -1;
+      const occupied = TC.multiplayer && TC.multiplayer.isColorOccupied(c.color, null);
+      return '<button class="character-color-card' + (d.characterColor === c.color ? ' active' : '') + '"' +
+        ' data-act="character-color" data-color="' + c.color + '"' +
+        (occupied ? ' disabled' : '') +
+        '><i style="background:' + c.color + '"></i><b>' + c.name + '</b>' +
+        '<span>' + (occupied ? 'Em uso na sala' : owned ? 'Selecionar' : S.fmt(S.CHARACTER_COLOR_COST)) + '</span></button>';
+    }).join('');
+    h += '</div>';
 
     if (goods.length) {
       h += '<div class="fleet-sec">MATERIAIS DA OBRA ESPECIAL</div><div class="shop-grid">' + goods.map(matCard).join('') + '</div>';
@@ -519,6 +530,9 @@
       '<span class="lvl-pill">' + ic('star') + ' Nível ' + lvl + '</span></div>' +
       '<div class="co-grid">' +
         '<div class="panel-card"><h3>Identidade</h3>' +
+          '<div class="w-sub">Nome do jogador</div>' +
+          '<div class="field"><input id="co-player-name" type="text" maxlength="24" value="' + esc(d.playerName || 'Jogador') + '" autocomplete="off" />' +
+          '<button class="btn primary" data-act="save-profile">Salvar perfil</button></div>' +
           '<div class="w-sub">Nome da transportadora</div>' +
           '<div class="field"><input id="co-name" type="text" maxlength="24" value="' + esc(d.company) + '" autocomplete="off" />' +
           '<button class="btn primary" data-act="rename">Salvar</button></div>' +
@@ -609,6 +623,12 @@
       case 'repair': run(S.repair()); break;
       case 'upgrade': run(S.buyUpgrade(b.dataset.key)); break;
       case 'paint': run(S.setPaint(b.dataset.color)); break;
+      case 'character-color': run(S.setCharacterColor(b.dataset.color)); break;
+      case 'save-profile': {
+        const player = $('#co-player-name');
+        run(S.setProfile(player ? player.value : '', S.data.company));
+        break;
+      }
       case 'rename': {
         const input = $('#co-name');
         run(S.rename(input ? input.value : ''));
@@ -696,6 +716,7 @@
 
   function close() {
     if (!ui.open) return;
+    if (TC.multiplayer && TC.multiplayer.isActive()) TC.multiplayer.disconnect();
     ui.open = false;
     clearInterval(ui.clock);
     clearInterval(ui.tick);
