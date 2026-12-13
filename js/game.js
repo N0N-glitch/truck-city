@@ -18,8 +18,9 @@
   const STORE = TC.store;
   let DIFFICULTY_ID = 'easy';
   let EXPANDED_MAP = false;
-  let NEWCITY_SCALE = 1;
+  let ROAD_LENGTH_SCALE = 1;
   let RING_SIZE = 4200;
+  let OUTER_RING_ROAD = 320;
 
   /* ================= CONFIGURAÇÃO (ajuste aqui) ================= */
 
@@ -142,20 +143,30 @@
   function configureMapForDifficulty(id) {
     DIFFICULTY_ID = id === 'medium' || id === 'hard' ? id : 'easy';
     EXPANDED_MAP = DIFFICULTY_ID !== 'easy';
-    NEWCITY_SCALE = DIFFICULTY_ID === 'hard' ? 5.5 : DIFFICULTY_ID === 'medium' ? 3 : 1;
-    RING_SIZE = DIFFICULTY_ID === 'hard' ? 6000 : 4200;
+    ROAD_LENGTH_SCALE = DIFFICULTY_ID === 'hard' ? 2 : DIFFICULTY_ID === 'medium' ? 1.5 : 1;
+    RING_SIZE = DIFFICULTY_ID === 'hard' ? 7200 : DIFFICULTY_ID === 'medium' ? 5400 : 4200;
 
-    SEGMENTS.newcity.h = 1600 * NEWCITY_SCALE;
-    ZONES.build.y = 520 * NEWCITY_SCALE;
-    ZONES.build.h = 170 * NEWCITY_SCALE;
+    // Easy mantém as dimensões clássicas. Nas expansões, apenas comprimentos
+    // lineares das rotas são ampliados; a cidade central não é redimensionada.
+    SEGMENTS.br.h = CFG.br.h * ROAD_LENGTH_SCALE;
+    SEGMENTS.brn.h = CFG.br.h * ROAD_LENGTH_SCALE;
+    SEGMENTS.quarry.w = 2400 * ROAD_LENGTH_SCALE;
+    SEGMENTS.sawmill.w = 2400 * ROAD_LENGTH_SCALE;
+    SEGMENTS.newcity.h = 1600;
+    ZONES.build.y = 520;
+    ZONES.build.h = 170;
+
+    // Entradas nas extremidades das BRs acompanham o comprimento ampliado.
+    PORTALS.forEach((p) => {
+      if (p.seg === 'district' && p.to === 'br') p.arrive.y = SEGMENTS.br.h - 170;
+      if (p.seg === 'city' && p.to === 'brn') p.arrive.y = SEGMENTS.brn.h - 170;
+    });
 
     for (let i = PORTALS.length - 1; i >= 0; i--) {
       if (PORTALS[i].seg === 'ring' || PORTALS[i].to === 'ring') PORTALS.splice(i, 1);
     }
     if (SEGMENTS.ring) delete SEGMENTS.ring;
 
-    const newCityEntrance = PORTALS.find((p) => p.seg === 'brn' && p.to === 'newcity');
-    newCityEntrance.arrive.y = 1430 * NEWCITY_SCALE;
     if (!EXPANDED_MAP) return;
 
     SEGMENTS.ring = {
@@ -166,19 +177,25 @@
 
     const ring = SEGMENTS.ring;
     const mid = ring.w / 2;
-    const far = ring.w * 0.7;
-    const span = 100;
+    const span = 160;
+    const lower = ring.h - OUTER_RING_ROAD - 160;
+    const upper = OUTER_RING_ROAD + 160;
     PORTALS.push(
-      { seg: 'city', edge: 'E', min: 1200, max: 1360, to: 'ring', arrive: { x: 300, y: 1280, heading: -Math.PI / 2 }, spread: 0 },
-      { seg: 'ring', edge: 'W', min: 1200, max: 1360, to: 'city', arrive: { x: 1830, y: 1280, heading: 0 }, spread: 0 },
-      { seg: 'district', edge: 'E', min: 900, max: 1100, to: 'ring', arrive: { x: mid, y: 300, heading: 0 }, spread: 0 },
-      { seg: 'ring', edge: 'N', min: mid - span, max: mid + span, to: 'district', arrive: { x: 1430, y: 1000, heading: 0 }, spread: 0 },
-      { seg: 'newcity', edge: 'E', min: 700 * NEWCITY_SCALE, max: 880 * NEWCITY_SCALE, to: 'ring', arrive: { x: mid + span * 2, y: ring.h - 300, heading: 0 }, spread: 0 },
-      { seg: 'ring', edge: 'S', min: mid + span, max: mid + span * 3, to: 'newcity', arrive: { x: 1430, y: 790 * NEWCITY_SCALE, heading: 0 }, spread: 0 },
-      { seg: 'quarry', edge: 'W', min: 300, max: 500, to: 'ring', arrive: { x: ring.w - 300, y: far, heading: -Math.PI / 2 }, spread: 0 },
-      { seg: 'ring', edge: 'E', min: far - span, max: far + span, to: 'quarry', arrive: { x: 2230, y: 400, heading: Math.PI }, spread: 0 },
-      { seg: 'sawmill', edge: 'E', min: 300, max: 500, to: 'ring', arrive: { x: 300, y: far, heading: -Math.PI / 2 }, spread: 0 },
-      { seg: 'ring', edge: 'W', min: far - span, max: far + span, to: 'sawmill', arrive: { x: 170, y: 400, heading: 0 }, spread: 0 }
+      // Porto/Distrito entra no lado oeste do anel, seguindo para a direita.
+      { seg: 'district', edge: 'E', min: 700, max: 900, to: 'ring', arrive: { x: OUTER_RING_ROAD + 160, y: mid, heading: 0, axis: 'y' }, spread: 40 },
+      { seg: 'ring', edge: 'W', min: mid - span, max: mid + span, to: 'district', arrive: { x: 1430, y: 1000, heading: 0, axis: 'y' }, spread: 50 },
+
+      // Nova Cidade entra pelo lado sul e sobe pela BR externa.
+      { seg: 'newcity', edge: 'E', min: 700, max: 900, to: 'ring', arrive: { x: ring.w - OUTER_RING_ROAD - 160, y: lower, heading: -Math.PI / 2, axis: 'y' }, spread: 40 },
+      { seg: 'ring', edge: 'S', min: ring.w - OUTER_RING_ROAD - span - 160, max: ring.w - OUTER_RING_ROAD + span - 160, to: 'newcity', arrive: { x: 1430, y: 1430, heading: 0, axis: 'x' }, spread: 50 },
+
+      // Pedreira entra pelo lado oeste inferior.
+      { seg: 'quarry', edge: 'E', min: 300, max: 500, to: 'ring', arrive: { x: OUTER_RING_ROAD + 160, y: lower, heading: 0, axis: 'y' }, spread: 40 },
+      { seg: 'ring', edge: 'W', min: lower - span, max: lower + span, to: 'quarry', arrive: { x: 2230, y: 400, heading: 0, axis: 'y' }, spread: 50 },
+
+      // Serraria entra pelo lado leste superior e desce pelo trecho da curva.
+      { seg: 'sawmill', edge: 'E', min: 300, max: 500, to: 'ring', arrive: { x: ring.w - OUTER_RING_ROAD - 160, y: upper, heading: -Math.PI / 2, axis: 'y' }, spread: 40 },
+      { seg: 'ring', edge: 'E', min: upper - span, max: upper + span, to: 'sawmill', arrive: { x: 170, y: 400, heading: 0, axis: 'y' }, spread: 50 }
     );
   }
 
@@ -309,7 +326,7 @@
       this.buildNewCity();
       this.buildYard(SEGMENTS.quarry, {
         ground: 'tex-dirt', deadWest: true, prop: 'tex-quarry', propX: 80,
-        zone: 'quarry', sign: 'PEDREIRA SÃO JORGE', openWest: EXPANDED_MAP,
+        zone: 'quarry', sign: 'PEDREIRA SÃO JORGE',
       });
       this.buildYard(SEGMENTS.sawmill, {
         ground: 'tex-grass', deadWest: false, prop: 'tex-sawmill', propX: 1620,
@@ -317,7 +334,6 @@
       });
       if (EXPANDED_MAP) {
         this.buildRingRoad();
-        this.buildExpansionConnections();
       }
       this.buildIndoor();
 
@@ -480,13 +496,6 @@
       this.addSign(1830, 860, 'SERRARIA ▶');
       this.addSign(700, 1760, '▼ BR-116 SUL · DISTRITO INDUSTRIAL');
       this.addSign(1540, 1760, '▼ BR-116 SUL');
-      if (EXPANDED_MAP) {
-        this.add.tileSprite(1600, 1200, 400, 160, 'tex-asphalt').setOrigin(0).setDepth(1);
-        const marks = this.add.graphics().setDepth(2);
-        marks.fillStyle(0xe8d44d, 1);
-        for (let x = 1620; x < 1980; x += 80) marks.fillRect(x, 1278, 40, 4);
-        this.addSign(1800, 1170, 'ANEL VIÁRIO ▶');
-      }
     }
 
     makeZone(key) {
@@ -570,19 +579,19 @@
       }
 
       // pórticos com placas
-      o.gantries.forEach((gt) => this.addGantry(S, gt[0], gt[1]));
+      o.gantries.forEach((gt) => this.addGantry(S, gt[0] * ROAD_LENGTH_SCALE, gt[1]));
 
       // marcos de quilômetro (lado direito) e escudos BR
       for (let k = 1; k <= 7; k++) {
         this.add
-          .text(ox + B.roadX + B.roadW + 52, oy + k * 640, 'KM ' + (100 + k), {
+          .text(ox + B.roadX + B.roadW + 52, oy + k * 640 * ROAD_LENGTH_SCALE, 'KM ' + (100 + k), {
             fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#111111',
             backgroundColor: '#f4f4f4', padding: { x: 5, y: 3 },
           })
           .setOrigin(0.5).setDepth(6);
       }
-      [300, 1700, 3300].forEach((y) => this.addShield(ox + 250, oy + y));
-      this.addSign(ox + 1040, oy + o.backY, o.backText);
+      [300, 1700, 3300].forEach((y) => this.addShield(ox + 250, oy + y * ROAD_LENGTH_SCALE));
+      this.addSign(ox + 1040, oy + o.backY * ROAD_LENGTH_SCALE, o.backText);
     }
 
     addShield(x, y) {
@@ -714,8 +723,7 @@
       const ox = S.ox;
       const oy = S.oy;
       const sol = this.solids.newcity;
-      const scaleY = NEWCITY_SCALE;
-      const Y = (value) => value * scaleY;
+      const Y = (value) => value;
 
       // terra batida em volta (cobre a margem extra da câmera)
       this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-dirt').setOrigin(0).setDepth(0);
@@ -745,9 +753,9 @@
       this.makeZone('build');
 
       // canteiro de obras (cercado, sólido) com guindastes
-      this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setScale(1, scaleY).setDepth(4);
+      this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setDepth(4);
       this.addSolid(sol, ox + 70, oy + Y(60), 640, Y(420));
-      [[250, 220], [520, 330]].forEach((p) => this.add.image(ox + p[0] + 70, oy + Y(p[1] + 60), 'tex-crane').setScale(1, scaleY).setDepth(15));
+      [[250, 220], [520, 330]].forEach((p) => this.add.image(ox + p[0] + 70, oy + Y(p[1] + 60), 'tex-crane').setDepth(15));
 
       // pilhas de material (areia e brita)
       const m = this.add.graphics().setDepth(4);
@@ -820,14 +828,20 @@
       const ox = S.ox;
       const oy = S.oy;
       const size = S.w;
-      const roadW = 320;
+      const roadW = OUTER_RING_ROAD;
 
-      this.addSolid(this.solids.ring, ox + roadW, oy + roadW, size - 2 * roadW, size - 2 * roadW);
+      // O interior é gramado livre. Não existe sólido sobre a pista externa.
       this.add.tileSprite(ox, oy, size, size, 'tex-grass').setOrigin(0).setDepth(0);
       this.add.tileSprite(ox, oy, size, roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
       this.add.tileSprite(ox, oy + size - roadW, size, roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
       this.add.tileSprite(ox, oy + roadW, roadW, size - 2 * roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
       this.add.tileSprite(ox + size - roadW, oy + roadW, roadW, size - 2 * roadW, 'tex-asphalt').setOrigin(0).setDepth(1);
+
+      // Cantos em curva: apenas terreno/pista adicional, sem sólidos do anel.
+      this.add.circle(ox + roadW, oy + roadW, roadW, 0x58616c, 1).setOrigin(0).setDepth(1);
+      this.add.circle(ox + size - roadW, oy + roadW, roadW, 0x58616c, 1).setOrigin(1, 0).setDepth(1);
+      this.add.circle(ox + roadW, oy + size - roadW, roadW, 0x58616c, 1).setOrigin(0, 1).setDepth(1);
+      this.add.circle(ox + size - roadW, oy + size - roadW, roadW, 0x58616c, 1).setOrigin(1, 1).setDepth(1);
 
       const marks = this.add.graphics().setDepth(2);
       marks.fillStyle(0xe8d44d, 0.95);
@@ -850,20 +864,6 @@
           align: 'center', stroke: '#1d2733', strokeThickness: 5,
         })
         .setOrigin(0.5).setDepth(5).setAlpha(0.9);
-    }
-
-    buildExpansionConnections() {
-      const district = SEGMENTS.district;
-      const ox = district.ox;
-      const oy = district.oy;
-      this.add.tileSprite(ox + 800, oy + 620, 200, 380, 'tex-asphalt').setOrigin(0).setDepth(1);
-      this.add.tileSprite(ox + 800, oy + 900, district.w - 800, 200, 'tex-asphalt').setOrigin(0).setDepth(1);
-
-      const marks = this.add.graphics().setDepth(2);
-      marks.fillStyle(0xe8d44d, 1);
-      for (let y = 640; y < 1000; y += 80) marks.fillRect(ox + 898, oy + y, 4, 40);
-      for (let x = 820; x < district.w - 20; x += 80) marks.fillRect(ox + x, oy + 998, 40, 4);
-      this.addSign(ox + 1280, oy + 870, 'ANEL VIÁRIO ▶');
     }
 
     /* ---------------- SALA INTERNA ---------------- */
