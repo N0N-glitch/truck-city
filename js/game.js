@@ -19,8 +19,6 @@
   let DIFFICULTY_ID = 'easy';
   let EXPANDED_MAP = false;
   let ROAD_LENGTH_SCALE = 1;
-  let RING_SIZE = 4200;
-  let OUTER_RING_ROAD = 320;
 
   /* ================= CONFIGURAÇÃO (ajuste aqui) ================= */
 
@@ -138,13 +136,12 @@
     quarry:    { seg: 'quarry',   x: SEGMENTS.quarry.ox + 200,     y: 520,  w: 300, h: 170, color: 0x9b59b6, label: 'PEDREIRA' },
     sawmill:   { seg: 'sawmill',  x: SEGMENTS.sawmill.ox + 1900,   y: 520,  w: 300, h: 170, color: 0x2ecc71, label: 'SERRARIA' },
   };
-  const ZONE_KEYS = Object.keys(ZONES);
+  let ZONE_KEYS = Object.keys(ZONES);
 
   function configureMapForDifficulty(id) {
     DIFFICULTY_ID = id === 'medium' || id === 'hard' ? id : 'easy';
     EXPANDED_MAP = DIFFICULTY_ID !== 'easy';
     ROAD_LENGTH_SCALE = DIFFICULTY_ID === 'hard' ? 2 : DIFFICULTY_ID === 'medium' ? 1.5 : 1;
-    RING_SIZE = DIFFICULTY_ID === 'hard' ? 7200 : DIFFICULTY_ID === 'medium' ? 5400 : 0;
 
     // Easy mantém as dimensões clássicas. Nas expansões, apenas comprimentos
     // lineares das rotas são ampliados; a cidade central não é redimensionada.
@@ -163,85 +160,55 @@
     });
 
     for (let i = PORTALS.length - 1; i >= 0; i--) {
-      if (PORTALS[i].seg.indexOf('ring_') === 0 || PORTALS[i].to.indexOf('ring_') === 0) PORTALS.splice(i, 1);
+      if (PORTALS[i].seg.indexOf('farm_') === 0 || PORTALS[i].to.indexOf('farm_') === 0) PORTALS.splice(i, 1);
     }
     Object.keys(SEGMENTS).forEach((key) => {
-      if (key.indexOf('ring_') === 0) delete SEGMENTS[key];
+      if (key.indexOf('farm_') === 0) delete SEGMENTS[key];
     });
 
     if (!EXPANDED_MAP) return;
 
-    const ox = 28000;
-    const oy = 0;
-    const W = RING_SIZE;
-    const H = RING_SIZE;
-    const roadW = OUTER_RING_ROAD;
-    const midX = W / 2;
-    const midY = H / 2;
-    const hW = midX - roadW;
-    const vH = midY - roadW;
+    const baseY = [1600, 3200];
+    const northY = [1800, 4200];
+    const sites = [
+      { id: 'farm_south_east', name: 'SÍTIO CAMPO VERDE', br: 'br', side: 'E', y: baseY[0] * ROAD_LENGTH_SCALE, ox: 32000, oy: 0 },
+      { id: 'farm_south_west', name: 'SÍTIO DO RIACHO', br: 'br', side: 'W', y: baseY[1] * ROAD_LENGTH_SCALE, ox: 34000, oy: 1600 },
+      { id: 'farm_north_west', name: 'SÍTIO ALTO DA SERRA', br: 'brn', side: 'W', y: northY[0] * ROAD_LENGTH_SCALE, ox: 36000, oy: 0 },
+      { id: 'farm_north_east', name: 'SÍTIO NOVO HORIZONTE', br: 'brn', side: 'E', y: northY[1] * ROAD_LENGTH_SCALE, ox: 38000, oy: 1600 },
+    ];
 
-    const segment = (id, name, sx, sy, w, h) => {
-      SEGMENTS[id] = {
-        id, name, sub: 'Rodovia externa',
-        ox: sx, oy: sy, w, h, padX: 600, padY: 400,
-        dead: 'Fim do trecho externo. Continue pelo próximo segmento do anel.',
+    sites.forEach((site) => {
+      SEGMENTS[site.id] = {
+        id: site.id, name: site.name, sub: 'Estrada rural de terra',
+        ox: site.ox, oy: site.oy, w: 1600, h: 1000, padX: 500, padY: 300,
+        dead: 'Fim do sítio. Retorne pela estrada de terra até a BR-116.',
       };
-    };
+      ZONES[site.id] = {
+        seg: site.id, x: site.ox + 980, y: site.oy + 620, w: 300, h: 170,
+        color: 0xd6a75d, label: 'SÍTIO',
+      };
 
-    segment('ring_tl', 'ANEL SUPERIOR-ESQUERDO', ox + roadW, oy, hW, roadW);
-    segment('ring_tr', 'ANEL SUPERIOR-DIREITO', ox + midX, oy, hW, roadW);
-    segment('ring_rt', 'ANEL DIREITO-SUPERIOR', ox + W - roadW, oy + roadW, roadW, vH);
-    segment('ring_rb', 'ANEL DIREITO-INFERIOR', ox + W - roadW, oy + midY, roadW, vH);
-    segment('ring_br', 'ANEL INFERIOR-DIREITO', ox + midX, oy + H - roadW, hW, roadW);
-    segment('ring_bl', 'ANEL INFERIOR-ESQUERDO', ox + roadW, oy + H - roadW, hW, roadW);
-    segment('ring_lb', 'ANEL ESQUERDO-INFERIOR', ox, oy + midY, roadW, vH);
-    segment('ring_lt', 'ANEL ESQUERDO-SUPERIOR', ox, oy + roadW, roadW, vH);
+      const brSide = site.side === 'E' ? 'E' : 'W';
+      const brX = brSide === 'E' ? SEGMENTS[site.br].w - 80 : 80;
+      const brHeading = brSide === 'E' ? Math.PI : 0;
+      const farmHeading = brHeading === Math.PI ? 0 : Math.PI;
 
-    const span = 160;
-    const laneT = roadW / 2;
-    const laneL = laneT;
-    const laneR = roadW / 2;
-    const laneB = roadW / 2;
-
-    PORTALS.push(
-      // 8 transições internas fecham o circuito sem becos.
-      { seg: 'ring_tl', edge: 'E', min: laneT - span, max: laneT + span, to: 'ring_tr', arrive: { x: 170, y: laneT, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_tr', edge: 'W', min: laneT - span, max: laneT + span, to: 'ring_tl', arrive: { x: hW - 170, y: laneT, heading: Math.PI, axis: 'y' }, spread: 50 },
-      { seg: 'ring_tr', edge: 'E', min: laneT - span, max: laneT + span, to: 'ring_rt', arrive: { x: laneR, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_rt', edge: 'N', min: laneR - span, max: laneR + span, to: 'ring_tr', arrive: { x: hW - 170, y: laneT, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_rt', edge: 'S', min: laneR - span, max: laneR + span, to: 'ring_rb', arrive: { x: laneR, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_rb', edge: 'N', min: laneR - span, max: laneR + span, to: 'ring_rt', arrive: { x: laneR, y: vH - 170, heading: -Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_rb', edge: 'S', min: laneR - span, max: laneR + span, to: 'ring_br', arrive: { x: 170, y: laneB, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_br', edge: 'E', min: laneB - span, max: laneB + span, to: 'ring_rb', arrive: { x: laneR, y: vH - 170, heading: -Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_br', edge: 'W', min: laneB - span, max: laneB + span, to: 'ring_bl', arrive: { x: hW - 170, y: laneB, heading: Math.PI, axis: 'y' }, spread: 50 },
-      { seg: 'ring_bl', edge: 'E', min: laneB - span, max: laneB + span, to: 'ring_br', arrive: { x: 170, y: laneB, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_bl', edge: 'W', min: laneB - span, max: laneB + span, to: 'ring_lb', arrive: { x: laneL, y: vH - 170, heading: -Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_lb', edge: 'S', min: laneL - span, max: laneL + span, to: 'ring_bl', arrive: { x: 170, y: laneB, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_lb', edge: 'N', min: laneL - span, max: laneL + span, to: 'ring_lt', arrive: { x: laneL, y: vH - 170, heading: -Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_lt', edge: 'S', min: laneL - span, max: laneL + span, to: 'ring_lb', arrive: { x: laneL, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'ring_lt', edge: 'N', min: laneL - span, max: laneL + span, to: 'ring_tl', arrive: { x: 170, y: laneT, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_tl', edge: 'W', min: laneT - span, max: laneT + span, to: 'ring_lt', arrive: { x: laneL, y: vH - 170, heading: Math.PI / 2, axis: 'x' }, spread: 50 },
-
-      // Conexões externas pelas bordas corretas.
-      { seg: 'sawmill', edge: 'E', min: 300, max: 390, to: 'ring_rt', arrive: { x: laneR, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 40 },
-      { seg: 'sawmill', edge: 'E', min: 391, max: 500, to: 'ring_rb', arrive: { x: laneR, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 40 },
-      { seg: 'ring_rt', edge: 'E', min: laneR - span, max: laneR + span, to: 'sawmill', arrive: { x: 170, y: 350, heading: Math.PI, axis: 'y' }, spread: 50 },
-      { seg: 'ring_rb', edge: 'E', min: laneR - span, max: laneR + span, to: 'sawmill', arrive: { x: 170, y: 450, heading: Math.PI, axis: 'y' }, spread: 50 },
-
-      { seg: 'ring_tr', edge: 'N', min: 240, max: 560, to: 'newcity', arrive: { x: 850, y: 1430, heading: 0, axis: 'x' }, spread: 50 },
-      { seg: 'newcity', edge: 'S', min: 700, max: 900, to: 'ring_tr', arrive: { x: hW - 170, y: laneT, heading: 0, axis: 'y' }, spread: 50 },
-
-      { seg: 'ring_lt', edge: 'S', min: laneL - span, max: laneL + span, to: 'quarry', arrive: { x: 2230, y: 400, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'quarry', edge: 'E', min: 300, max: 390, to: 'ring_lt', arrive: { x: laneL, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 40 },
-      { seg: 'ring_lb', edge: 'N', min: laneL - span, max: laneL + span, to: 'quarry', arrive: { x: 2230, y: 400, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'quarry', edge: 'E', min: 391, max: 500, to: 'ring_lb', arrive: { x: laneL, y: vH - 170, heading: -Math.PI / 2, axis: 'x' }, spread: 40 },
-
-      { seg: 'ring_lb', edge: 'W', min: laneL - span, max: laneL + span, to: 'district', arrive: { x: 150, y: 920, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'district', edge: 'W', min: 700, max: 900, to: 'ring_lb', arrive: { x: laneL, y: 170, heading: Math.PI / 2, axis: 'x' }, spread: 50 },
-      { seg: 'district', edge: 'E', min: 700, max: 900, to: 'ring_br', arrive: { x: 170, y: laneB, heading: 0, axis: 'y' }, spread: 50 },
-      { seg: 'ring_br', edge: 'E', min: laneB - span, max: laneB + span, to: 'district', arrive: { x: 1430, y: 920, heading: Math.PI, axis: 'y' }, spread: 50 }
-    );
+      PORTALS.push({
+        seg: site.br, edge: brSide,
+        min: site.y - 140, max: site.y + 140,
+        to: site.id,
+        arrive: { x: brSide === 'E' ? 80 : 1520, y: 500, heading: brHeading, axis: 'y' },
+        spread: 50,
+      });
+      PORTALS.push({
+        seg: site.id, edge: brSide === 'E' ? 'W' : 'E',
+        min: 350, max: 650,
+        to: site.br,
+        arrive: { x: brX, y: site.y, heading: farmHeading, axis: 'y' },
+        spread: 50,
+      });
+    });
+    ZONE_KEYS = Object.keys(ZONES);
   }
 
   /* ----- Escritório e sala interna ----- */
@@ -343,8 +310,8 @@
       this.zoneGfx = {};
       this.solids = {
         city: [], br: [], district: [], brn: [], newcity: [], quarry: [], sawmill: [],
-        ring_tl: [], ring_tr: [], ring_rt: [], ring_rb: [],
-        ring_br: [], ring_bl: [], ring_lb: [], ring_lt: [],
+        farm_south_east: [], farm_south_west: [],
+        farm_north_west: [], farm_north_east: [],
       };
       this.inSolids = [];
       this.portalCooldown = 0;
@@ -372,6 +339,16 @@
         gantries: [[4000, 'NOVA CIDADE ▲ 3 km'], [2400, 'NOVA CIDADE ▲ 1,5 km'], [700, 'NOVA CIDADE ▲ 500 m']],
         backText: 'TRUCK CITY ▼', backY: 3300,
       });
+      if (EXPANDED_MAP) {
+        this.buildFarmEntrance(SEGMENTS.br, 1600 * ROAD_LENGTH_SCALE, 'E');
+        this.buildFarmEntrance(SEGMENTS.br, 3200 * ROAD_LENGTH_SCALE, 'W');
+        this.buildFarmEntrance(SEGMENTS.brn, 1800 * ROAD_LENGTH_SCALE, 'W');
+        this.buildFarmEntrance(SEGMENTS.brn, 4200 * ROAD_LENGTH_SCALE, 'E');
+        [
+          'farm_south_east', 'farm_south_west',
+          'farm_north_west', 'farm_north_east',
+        ].forEach((id) => this.buildFarm(SEGMENTS[id]));
+      }
       this.buildNewCity();
       this.buildYard(SEGMENTS.quarry, {
         ground: 'tex-dirt', deadWest: true, prop: 'tex-quarry', propX: 80,
@@ -379,14 +356,8 @@
       });
       this.buildYard(SEGMENTS.sawmill, {
         ground: 'tex-grass', deadWest: false, prop: 'tex-sawmill', propX: 1620,
-        zone: 'sawmill', sign: 'SERRARIA PINHEIRO', trees: true, openEast: EXPANDED_MAP,
+        zone: 'sawmill', sign: 'SERRARIA PINHEIRO', trees: true,
       });
-      if (EXPANDED_MAP) {
-        [
-          'ring_tl', 'ring_tr', 'ring_rt', 'ring_rb',
-          'ring_br', 'ring_bl', 'ring_lb', 'ring_lt',
-        ].forEach((id) => this.buildRingSegment(SEGMENTS[id]));
-      }
       this.buildIndoor();
 
       this.createTruck();
@@ -874,32 +845,54 @@
       }
     }
 
-    /* ---------------- ANEL VIÁRIO EM 8 SEGMENTOS ---------------- */
-    buildRingSegment(S) {
+    /* ---------------- SÍTIOS RURAIS DE TERRA ---------------- */
+    buildFarmEntrance(S, y, side) {
+      const ox = S.ox;
+      const oy = S.oy;
+      const roadX = CFG.br.roadX;
+      const roadW = CFG.br.roadW;
+      const rampX = side === 'E' ? ox + roadX + roadW : ox;
+      const rampW = side === 'E' ? S.w - (roadX + roadW) : roadX;
+      this.add.tileSprite(rampX, oy + y - 100, rampW, 200, 'tex-dirt').setOrigin(0).setDepth(1);
+      const g = this.add.graphics().setDepth(2);
+      g.fillStyle(0xe8d44d, 1);
+      g.fillRect(rampX, oy + y - 2, rampW, 4);
+      this.addSign(rampX + rampW / 2, oy + y - 130, 'ENTRADA · SÍTIO');
+    }
+
+    buildFarm(S) {
       const ox = S.ox;
       const oy = S.oy;
       const w = S.w;
       const h = S.h;
-      const roadW = OUTER_RING_ROAD;
+      const sol = this.solids[S.id];
 
-      this.add.tileSprite(ox - 40, oy - 40, w + 80, h + 80, 'tex-grass').setOrigin(0).setDepth(0);
-      this.add.tileSprite(ox, oy, w, h, 'tex-asphalt').setOrigin(0).setDepth(1);
-
+      this.add.tileSprite(ox - 80, oy - 80, w + 160, h + 160, 'tex-dirt').setOrigin(0).setDepth(0);
+      this.add.tileSprite(ox, oy + 400, w, 200, 'tex-dirt').setOrigin(0).setDepth(1);
       const g = this.add.graphics().setDepth(2);
-      g.fillStyle(0xf2f2f2, 0.8);
-      if (w >= h) {
-        g.fillRect(ox, oy + roadW * 0.2, w, 3);
-        g.fillRect(ox, oy + roadW * 0.8 - 3, w, 3);
-        g.fillStyle(0xe8d44d, 1);
-        for (let x = 24; x < w - 24; x += 80) g.fillRect(ox + x, oy + roadW / 2 - 2, 40, 4);
-      } else {
-        g.fillRect(ox + roadW * 0.2, oy, 3, h);
-        g.fillRect(ox + roadW * 0.8 - 3, oy, 3, h);
-        g.fillStyle(0xe8d44d, 1);
-        for (let y = 24; y < h - 24; y += 80) g.fillRect(ox + roadW / 2 - 2, oy + y, 4, 40);
-      }
+      g.fillStyle(0x7a5a36, 1);
+      g.fillRect(ox, oy + 398, w, 4);
+      g.fillRect(ox, oy + 598, w, 4);
 
-      this.addSign(ox + w / 2, oy + h / 2, S.name);
+      this.addSign(ox + w / 2, oy + 760, S.name);
+      this.add.image(ox + 1080, oy + 120, 'tex-sawmill').setOrigin(0).setDepth(4);
+      this.addSolid(sol, ox + 1080, oy + 120, 700, 272);
+
+      const treePositions = [
+        [120, 120], [300, 180], [520, 100], [760, 150],
+        [120, 820], [360, 860], [620, 820], [860, 880], [1380, 820],
+      ];
+      treePositions.forEach((p) => {
+        this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
+      });
+
+      // Cerca lateral ampla, fora da faixa de manobra central.
+      g.lineStyle(8, 0x9a7b4f, 1);
+      g.lineBetween(ox + 40, oy + 80, ox + 930, oy + 80);
+      g.lineBetween(ox + 40, oy + 920, ox + 930, oy + 920);
+
+      this.makeZone(S.id);
     }
 
     /* ---------------- SALA INTERNA ---------------- */
