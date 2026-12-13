@@ -19,6 +19,7 @@
   let DIFFICULTY_ID = 'easy';
   let EXPANDED_MAP = false;
   let ROAD_LENGTH_SCALE = 1;
+  let FARM_SITES = [];
 
   /* ================= CONFIGURAÇÃO (ajuste aqui) ================= */
 
@@ -142,6 +143,7 @@
     DIFFICULTY_ID = id === 'medium' || id === 'hard' ? id : 'easy';
     EXPANDED_MAP = DIFFICULTY_ID !== 'easy';
     ROAD_LENGTH_SCALE = DIFFICULTY_ID === 'hard' ? 2 : DIFFICULTY_ID === 'medium' ? 1.5 : 1;
+    FARM_SITES = [];
 
     // Easy mantém as dimensões clássicas. Nas expansões, apenas comprimentos
     // lineares das rotas são ampliados; a cidade central não é redimensionada.
@@ -165,6 +167,10 @@
     Object.keys(SEGMENTS).forEach((key) => {
       if (key.indexOf('farm_') === 0) delete SEGMENTS[key];
     });
+    Object.keys(ZONES).forEach((key) => {
+      if (key.indexOf('farm_') === 0) delete ZONES[key];
+    });
+    ZONE_KEYS = Object.keys(ZONES);
 
     if (!EXPANDED_MAP) return;
 
@@ -176,6 +182,7 @@
       { id: 'farm_north_west', name: 'SÍTIO ALTO DA SERRA', br: 'brn', side: 'W', y: northY[0] * ROAD_LENGTH_SCALE, ox: 36000, oy: 0 },
       { id: 'farm_north_east', name: 'SÍTIO NOVO HORIZONTE', br: 'brn', side: 'E', y: northY[1] * ROAD_LENGTH_SCALE, ox: 38000, oy: 1600 },
     ];
+    FARM_SITES = sites;
 
     sites.forEach((site) => {
       SEGMENTS[site.id] = {
@@ -189,23 +196,23 @@
       };
 
       const brSide = site.side === 'E' ? 'E' : 'W';
-      const brX = brSide === 'E' ? SEGMENTS[site.br].w - 80 : 80;
-      const brHeading = brSide === 'E' ? Math.PI : 0;
-      const farmHeading = brHeading === Math.PI ? 0 : Math.PI;
+      const lane = brSide === 'E' ? LANES[2] : LANES[1];
+      const brHeading = lane.dir * Math.PI / 2;
+      const farmHeading = brSide === 'E' ? 0 : Math.PI;
 
       PORTALS.push({
         seg: site.br, edge: brSide,
-        min: site.y - 140, max: site.y + 140,
+        min: site.y - 160, max: site.y + 160,
         to: site.id,
-        arrive: { x: brSide === 'E' ? 80 : 1520, y: 500, heading: brHeading, axis: 'y' },
-        spread: 50,
+        arrive: { x: brSide === 'E' ? 260 : 1340, y: 500, heading: farmHeading, axis: 'y' },
+        spread: 70,
       });
       PORTALS.push({
         seg: site.id, edge: brSide === 'E' ? 'W' : 'E',
         min: 350, max: 650,
         to: site.br,
-        arrive: { x: brX, y: site.y, heading: farmHeading, axis: 'y' },
-        spread: 50,
+        arrive: { x: lane.x, y: site.y, heading: brHeading, axis: 'y' },
+        spread: 70,
       });
     });
     ZONE_KEYS = Object.keys(ZONES);
@@ -340,14 +347,10 @@
         backText: 'TRUCK CITY ▼', backY: 3300,
       });
       if (EXPANDED_MAP) {
-        this.buildFarmEntrance(SEGMENTS.br, 1600 * ROAD_LENGTH_SCALE, 'E');
-        this.buildFarmEntrance(SEGMENTS.br, 3200 * ROAD_LENGTH_SCALE, 'W');
-        this.buildFarmEntrance(SEGMENTS.brn, 1800 * ROAD_LENGTH_SCALE, 'W');
-        this.buildFarmEntrance(SEGMENTS.brn, 4200 * ROAD_LENGTH_SCALE, 'E');
-        [
-          'farm_south_east', 'farm_south_west',
-          'farm_north_west', 'farm_north_east',
-        ].forEach((id) => this.buildFarm(SEGMENTS[id]));
+        FARM_SITES.forEach((site) => {
+          this.buildFarmEntrance(SEGMENTS[site.br], site.y, site.side, site.name);
+          this.buildFarm(SEGMENTS[site.id]);
+        });
       }
       this.buildNewCity();
       this.buildYard(SEGMENTS.quarry, {
@@ -586,15 +589,19 @@
       // defensas metálicas dos dois lados (sólidas)
       const railL = ox + B.roadX - 24;
       const railR = ox + B.roadX + B.roadW + 8;
-      this.add.tileSprite(railL, oy, 16, S.h, 'tex-rail').setOrigin(0).setDepth(3);
-      this.add.tileSprite(railR, oy, 16, S.h, 'tex-rail').setOrigin(0).setDepth(3);
-      this.addSolid(sol, railL - 16, oy, 32, S.h);
-      this.addSolid(sol, railR, oy, 32, S.h);
+      this.buildHighwayRail(S, railL, railL - 16, 'W');
+      this.buildHighwayRail(S, railR, railR, 'E');
 
       // árvores nas laterais
       for (let y = 60; y < S.h; y += 90 + rnd() * 60) {
-        this.add.image(ox + 20 + rnd() * 240, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        this.add.image(ox + 930 + rnd() * 230, oy + y + rnd() * 40, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        const xL = 20 + rnd() * 240;
+        const xR = 930 + rnd() * 230;
+        if (!this.isFarmEntranceOpen(S, 'W', y)) {
+          this.add.image(ox + xL, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        }
+        if (!this.isFarmEntranceOpen(S, 'E', y)) {
+          this.add.image(ox + xR, oy + y + rnd() * 40, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        }
       }
       for (let y = 100; y < S.h; y += 160 + rnd() * 80) {
         this.add.image(ox - 120 - rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
@@ -615,6 +622,33 @@
       }
       [300, 1700, 3300].forEach((y) => this.addShield(ox + 250, oy + y * ROAD_LENGTH_SCALE));
       this.addSign(ox + 1040, oy + o.backY * ROAD_LENGTH_SCALE, o.backText);
+    }
+
+    buildHighwayRail(S, railX, solidX, side) {
+      const openings = FARM_SITES
+        .filter((site) => site.br === S.id && site.side === side)
+        .map((site) => ({ start: Math.max(0, site.y - 230), end: Math.min(S.h, site.y + 230) }))
+        .sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      openings.forEach((opening) => {
+        if (opening.start > cursor) {
+          const height = opening.start - cursor;
+          this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
+          this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
+        }
+        cursor = Math.max(cursor, opening.end);
+      });
+      if (cursor < S.h) {
+        const height = S.h - cursor;
+        this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
+        this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
+      }
+    }
+
+    isFarmEntranceOpen(S, side, y) {
+      return FARM_SITES.some((site) =>
+        site.br === S.id && site.side === side && Math.abs(y - site.y) <= 230
+      );
     }
 
     addShield(x, y) {
@@ -846,18 +880,18 @@
     }
 
     /* ---------------- SÍTIOS RURAIS DE TERRA ---------------- */
-    buildFarmEntrance(S, y, side) {
+    buildFarmEntrance(S, y, side, name) {
       const ox = S.ox;
       const oy = S.oy;
       const roadX = CFG.br.roadX;
       const roadW = CFG.br.roadW;
       const rampX = side === 'E' ? ox + roadX + roadW : ox;
       const rampW = side === 'E' ? S.w - (roadX + roadW) : roadX;
-      this.add.tileSprite(rampX, oy + y - 100, rampW, 200, 'tex-dirt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(rampX, oy + y - 230, rampW, 460, 'tex-dirt').setOrigin(0).setDepth(1);
       const g = this.add.graphics().setDepth(2);
       g.fillStyle(0xe8d44d, 1);
       g.fillRect(rampX, oy + y - 2, rampW, 4);
-      this.addSign(rampX + rampW / 2, oy + y - 130, 'ENTRADA · SÍTIO');
+      this.addSign(rampX + rampW / 2, oy + y - 260, 'ENTRADA · ' + name);
     }
 
     buildFarm(S) {
@@ -868,30 +902,152 @@
       const sol = this.solids[S.id];
 
       this.add.tileSprite(ox - 80, oy - 80, w + 160, h + 160, 'tex-dirt').setOrigin(0).setDepth(0);
-      this.add.tileSprite(ox, oy + 400, w, 200, 'tex-dirt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + 80, oy + 370, w - 160, 260, 'tex-dirt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(ox + 80, oy + 680, 520, 230, 'tex-grass').setOrigin(0).setAlpha(0.5).setDepth(0.5);
+      this.add.tileSprite(ox + 980, oy + 680, 500, 230, 'tex-grass').setOrigin(0).setAlpha(0.45).setDepth(0.5);
+
       const g = this.add.graphics().setDepth(2);
-      g.fillStyle(0x7a5a36, 1);
-      g.fillRect(ox, oy + 398, w, 4);
-      g.fillRect(ox, oy + 598, w, 4);
+      const point = (x, y) => new Phaser.Geom.Point(ox + x, oy + y);
 
-      this.addSign(ox + w / 2, oy + 760, S.name);
-      this.add.image(ox + 1080, oy + 120, 'tex-sawmill').setOrigin(0).setDepth(4);
-      this.addSolid(sol, ox + 1080, oy + 120, 700, 272);
+      // Vegetais em canteiros, afastados da estrada e do pátio de manobra.
+      [[140, 690], [360, 690], [580, 690]].forEach((plot, index) => {
+        const x = plot[0], y = plot[1];
+        g.fillStyle(index === 1 ? 0x5d783d : 0x795b39, 1);
+        g.fillRoundedRect(ox + x, oy + y, 180, 125, 10);
+        g.lineStyle(3, 0xb18a54, 0.9);
+        for (let row = 0; row < 5; row++) {
+          const ry = y + 20 + row * 22;
+          g.lineBetween(ox + x + 12, oy + ry, ox + x + 168, oy + ry);
+          for (let col = 0; col < 7; col++) {
+            g.fillStyle(index === 1 ? 0x7ba34c : 0x678e43, 1);
+            g.fillCircle(ox + x + 24 + col * 21, oy + ry - 5, 5);
+          }
+        }
+      });
 
-      const treePositions = [
-        [120, 120], [300, 180], [520, 100], [760, 150],
-        [120, 820], [360, 860], [620, 820], [860, 880], [1380, 820],
-      ];
-      treePositions.forEach((p) => {
+      // Casa de madeira com varanda, telhado, porta, janelas e chaminé.
+      const houseX = 230, houseY = 105, houseW = 380, houseH = 230;
+      g.fillStyle(0x3c2b1e, 0.28);
+      g.fillRoundedRect(ox + houseX + 16, oy + houseY + 22, houseW, houseH, 8);
+      g.fillStyle(0x8b5a35, 1);
+      g.fillRect(ox + houseX + 24, oy + houseY + 85, houseW - 48, 132);
+      g.fillStyle(0x6e432b, 1);
+      g.fillPoints([point(houseX, houseY + 90), point(houseX + houseW / 2, houseY), point(houseX + houseW, houseY + 90)], true);
+      g.lineStyle(5, 0x4c3021, 1);
+      g.strokePoints([point(houseX, houseY + 90), point(houseX + houseW / 2, houseY), point(houseX + houseW, houseY + 90)], true);
+      g.fillStyle(0x6e452b, 1);
+      g.fillRect(ox + houseX + 42, oy + houseY + 217, houseW - 84, 34);
+      g.fillStyle(0x9b7049, 1);
+      for (let post = 0; post < 5; post++) g.fillRect(ox + houseX + 52 + post * 68, oy + houseY + 214, 8, 44);
+      g.fillStyle(0x533523, 1);
+      g.fillRect(ox + houseX + 176, oy + houseY + 135, 44, 82);
+      g.fillStyle(0x84b7c8, 1);
+      [[houseX + 68, houseY + 122], [houseX + 264, houseY + 122]].forEach((win) => {
+        g.fillRect(ox + win[0], oy + win[1], 58, 52);
+        g.lineStyle(5, 0xf0dfbb, 1);
+        g.strokeRect(ox + win[0], oy + win[1], 58, 52);
+        g.lineBetween(ox + win[0] + 29, oy + win[1], ox + win[0] + 29, oy + win[1] + 52);
+        g.lineBetween(ox + win[0], oy + win[1] + 26, ox + win[0] + 58, oy + win[1] + 26);
+      });
+      g.fillStyle(0x6b4430, 1);
+      g.fillRect(ox + houseX + 278, oy + houseY + 22, 24, 58);
+      g.fillStyle(0x9c7650, 1);
+      for (let plank = 0; plank < 5; plank++) {
+        g.lineStyle(2, 0x68462e, 0.8);
+        g.lineBetween(ox + houseX + 32, oy + houseY + 102 + plank * 22, ox + houseX + houseW - 32, oy + houseY + 102 + plank * 22);
+      }
+      this.addSolid(sol, ox + houseX + 24, oy + houseY + 80, houseW - 48, 140);
+      this.addSign(ox + houseX + houseW / 2, oy + houseY - 18, 'CASA DO SÍTIO', '#68462e');
+
+      // Celeiro e paiol com telhado metálico, portas duplas e janelão.
+      const barnX = 1030, barnY = 130, barnW = 390, barnH = 255;
+      g.fillStyle(0x382a20, 0.3);
+      g.fillRoundedRect(ox + barnX + 12, oy + barnY + 14, barnW, barnH, 8);
+      g.fillStyle(0xa94e37, 1);
+      g.fillRect(ox + barnX + 28, oy + barnY + 75, barnW - 56, barnH - 86);
+      g.fillStyle(0x743c30, 1);
+      g.fillPoints([point(barnX, barnY + 80), point(barnX + barnW / 2, barnY), point(barnX + barnW, barnY + 80)], true);
+      g.lineStyle(5, 0x52352b, 1);
+      g.strokePoints([point(barnX, barnY + 80), point(barnX + barnW / 2, barnY), point(barnX + barnW, barnY + 80)], true);
+      g.fillStyle(0x57372c, 1);
+      g.fillRect(ox + barnX + 116, oy + barnY + 137, 156, 108);
+      g.lineStyle(5, 0xd4b68d, 1);
+      g.strokeRect(ox + barnX + 116, oy + barnY + 137, 156, 108);
+      g.lineBetween(ox + barnX + 194, oy + barnY + 137, ox + barnX + 194, oy + barnY + 245);
+      g.lineBetween(ox + barnX + 116, oy + barnY + 137, ox + barnX + 194, oy + barnY + 205);
+      g.lineBetween(ox + barnX + 272, oy + barnY + 137, ox + barnX + 194, oy + barnY + 205);
+      g.fillStyle(0x85afbc, 1);
+      g.fillRect(ox + barnX + 48, oy + barnY + 112, 48, 42);
+      g.fillRect(ox + barnX + barnW - 96, oy + barnY + 112, 48, 42);
+      g.lineStyle(4, 0xe7d2ac, 1);
+      g.strokeRect(ox + barnX + 48, oy + barnY + 112, 48, 42);
+      g.strokeRect(ox + barnX + barnW - 96, oy + barnY + 112, 48, 42);
+      for (let plank = 0; plank < 5; plank++) {
+        g.lineStyle(2, 0x773b2d, 0.8);
+        g.lineBetween(ox + barnX + 34, oy + barnY + 92 + plank * 28, ox + barnX + barnW - 34, oy + barnY + 92 + plank * 28);
+      }
+      this.addSolid(sol, ox + barnX + 28, oy + barnY + 70, barnW - 56, barnH - 78);
+      this.addSign(ox + barnX + barnW / 2, oy + barnY - 18, 'CELEIRO · PAIOL', '#743c30');
+
+      // Galinheiro baixo cercado e pequeno depósito de ferramentas.
+      g.fillStyle(0xc0a276, 1);
+      g.fillRect(ox + 730, oy + 125, 150, 125);
+      g.fillStyle(0x65513c, 1);
+      g.fillPoints([point(710, 130), point(805, 72), point(900, 130)], true);
+      g.fillStyle(0x4c3a2a, 1);
+      g.fillRect(ox + 782, oy + 188, 42, 62);
+      g.lineStyle(3, 0x7f6949, 1);
+      for (let x = 710; x <= 900; x += 32) g.lineBetween(ox + x, oy + 250, ox + x, oy + 310);
+      g.lineBetween(ox + 710, oy + 250, ox + 900, oy + 250);
+      g.lineBetween(ox + 710, oy + 310, ox + 900, oy + 310);
+      this.addSolid(sol, ox + 730, oy + 125, 150, 125);
+
+      // Reservatório, lenha, caixas e barris encostados às construções.
+      g.fillStyle(0x687d83, 1);
+      g.fillRoundedRect(ox + 930, oy + 185, 66, 104, 18);
+      g.lineStyle(4, 0xa9bbc0, 1);
+      g.strokeRoundedRect(ox + 930, oy + 185, 66, 104, 18);
+      g.lineBetween(ox + 934, oy + 216, ox + 992, oy + 216);
+      g.lineBetween(ox + 934, oy + 258, ox + 992, oy + 258);
+      g.fillStyle(0x795336, 1);
+      for (let i = 0; i < 4; i++) {
+        g.fillRect(ox + 920 + (i % 2) * 28, oy + 316 + Math.floor(i / 2) * 24, 24, 22);
+        g.fillStyle(0x926740, 1);
+      }
+      [980, 1018].forEach((x) => {
+        g.fillStyle(0x7b4b2f, 1);
+        g.fillRoundedRect(ox + x, oy + 335, 30, 42, 8);
+        g.lineStyle(3, 0xb68b5a, 1);
+        g.strokeRoundedRect(ox + x, oy + 335, 30, 42, 8);
+      });
+      this.addSolid(sol, ox + 930, oy + 185, 66, 104);
+
+      // Árvores e arbustos no perímetro, sem invadir o acesso ou o pátio.
+      [[95, 155], [90, 300], [720, 90], [930, 110], [1480, 150], [1490, 320],
+        [100, 760], [310, 875], [760, 860], [930, 900], [1480, 760], [1470, 900]].forEach((p) => {
         this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
         this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
       });
+      [[660, 300], [690, 325], [900, 760], [940, 780], [1340, 700], [1375, 730]].forEach((p) => {
+        g.fillStyle(0x315e35, 1);
+        g.fillCircle(ox + p[0], oy + p[1], 22);
+        g.fillStyle(0x4b8045, 1);
+        g.fillCircle(ox + p[0] - 6, oy + p[1] - 5, 13);
+        this.addSolid(sol, ox + p[0] - 15, oy + p[1] - 15, 30, 30);
+      });
 
-      // Cerca lateral ampla, fora da faixa de manobra central.
-      g.lineStyle(8, 0x9a7b4f, 1);
-      g.lineBetween(ox + 40, oy + 80, ox + 930, oy + 80);
-      g.lineBetween(ox + 40, oy + 920, ox + 930, oy + 920);
-
+      // Mourões e travessas apenas no perímetro. O corredor de entrada fica aberto.
+      g.lineStyle(7, 0x765638, 1);
+      [[30, 60, 890], [30, 940, 890], [30, 60, 120], [30, 780, 940],
+        [1570, 60, 300], [1570, 680, 940]].forEach((fence) => {
+        const [x, y1, y2] = fence;
+        g.lineBetween(ox + x, oy + y1, ox + x, oy + y2);
+        g.lineStyle(5, 0x9a754c, 1);
+        g.lineBetween(ox + x - 12, oy + y1 + 18, ox + x + 12, oy + y1 + 18);
+        g.lineBetween(ox + x - 12, oy + y2 - 18, ox + x + 12, oy + y2 - 18);
+        g.lineStyle(7, 0x765638, 1);
+      });
+      this.addSign(ox + w / 2, oy + 760, S.name);
       this.makeZone(S.id);
     }
 
@@ -1343,11 +1499,16 @@
 
     checkPortal() {
       const t = this.truck;
-      if (this.state !== 'driving' || this.teleporting || this.indoor || this.portalCooldown > 0 || !t.portalHit) return;
-      this.startTeleport(t.portalHit);
+      if (this.teleporting || this.indoor || this.portalCooldown > 0) return;
+      if (this.state === 'driving' && t.portalHit) {
+        this.startTeleport(t.portalHit, false);
+      } else if (this.state === 'foot') {
+        const p = this.portalAt(this.p.x, this.p.y);
+        if (p) this.startTeleport(p, true);
+      }
     }
 
-    startTeleport(p) {
+    startTeleport(p, fromFoot) {
       this.teleporting = true;
       this.clearTarget();
       TC.ui.resetInputs();
@@ -1358,10 +1519,12 @@
         const t = this.truck;
         const from = this.seg;
         const to = SEGMENTS[p.to];
+        const sourceX = fromFoot ? this.p.x : t.cx;
+        const sourceY = fromFoot ? this.p.y : t.cy;
 
-        // preserva a posição lateral dentro da pista (limitada por "spread")
+        // Preserva o ponto lateral usado pelo ator que alcançou o portal.
         const lateralIsX = p.edge === 'N' || p.edge === 'S';
-        const lat = lateralIsX ? t.cx - from.ox : t.cy - from.oy;
+        const lat = lateralIsX ? sourceX - from.ox : sourceY - from.oy;
         const off = clamp(lat - (p.min + p.max) / 2, -p.spread, p.spread);
         let nx = to.ox + p.arrive.x;
         let ny = to.oy + p.arrive.y;
@@ -1376,10 +1539,18 @@
         t.portalHit = null;
 
         this.setSegment(to);
+        if (fromFoot) {
+          this.p.setPosition(
+            clamp(nx - Math.cos(t.heading) * 120, to.ox + PLAYER.radius, to.ox + to.w - PLAYER.radius),
+            clamp(ny - Math.sin(t.heading) * 120, to.oy + PLAYER.radius, to.oy + to.h - PLAYER.radius)
+          );
+          this.p.rotation = t.heading;
+        }
         this.syncVisuals();
+        const cameraTarget = fromFoot ? this.p : this.truckView;
         cam.stopFollow();
-        cam.centerOn(nx, ny);
-        cam.startFollow(this.truckView, true, 0.08, 0.08);
+        cam.centerOn(cameraTarget.x, cameraTarget.y);
+        cam.startFollow(cameraTarget, true, 0.08, 0.08);
         cam.fadeIn(240, 0, 0, 0);
 
         this.portalCooldown = 1.5;
