@@ -1,9 +1,9 @@
 /* ============================================================
-   TRUCK CITY - game.js  (Mapa Expandido Final)
-   - Fácil: Apenas City (clássico)
-   - Médio/Difícil: City + Rural (N/S) + Anel (hw_n/e/s/w) + Destinos (NewCity, Quarry, Sawmill, District)
-   - PortalPoint/NextHop usam this.SEGMENTS/this.PORTALS (sem globals)
-   - hw_w portais corrigidos (Norte=hw_n, Oeste=NewCity, Sul=hw_s, Leste=City/Quarry)
+   TRUCK CITY - game.js  (Mapa Expandido: Coordenadas Limpas v2)
+   - Segmentos sem sobreposição (grid alinhado)
+   - Portais nas pistas centrais (arrive x=600/y=600)
+   - Solids nos guardrails reais (x=320/872 ou y=320/872)
+   - Fácil: apenas City; Médio/Difícil: Mapa completo
    ============================================================ */
 (function () {
   'use strict';
@@ -22,61 +22,94 @@
   const PLAYER = { radius: 11, speed: 150, enterDist: 70 };
   const DWELL_TIME = 2, ZONE_TOL = 10;
 
-  // Faixas Verticais (x local) - para hw_e, hw_w
+  // Faixas: Vertical (x local) | Horizontal (y local)
+  // Pista centralizada no segmento de 1200px: roadX=344, roadW=512 -> centro ~600. Faixas em 456,552,648,744.
   const LANES_V = [ { x: 456, dir: 1 }, { x: 552, dir: 1 }, { x: 648, dir: -1 }, { x: 744, dir: -1 } ];
-  // Faixas Horizontais (y local) - para hw_n, hw_s
   const LANES_H = [ { y: 456, dir: 1 }, { y: 552, dir: 1 }, { y: 648, dir: -1 }, { y: 744, dir: -1 } ];
 
-  /* ================= DEFINIÇÃO SEGMENTOS BASE (City + Anel + Destinos) ================= */
+  /* ================= SEGMENTOS (Coordenadas Mundo Fixas) =================
+     City:           (0, 0)       2000x2000
+     Rural_N:        (0, -1200)   2000x1200  (touch City N)
+     Rural_S:        (0, 2000)    2000x1000  (touch City S)
+     HW_N:           (-1200, -2400) 4400x1200 (touch Rural_N N)
+     HW_E:           (3200, -2400)  1200x6600 (touch HW_N E, HW_S E)
+     HW_S:           (-1200, 4200)  4400x1200 (touch Rural_S S, HW_W S, HW_E S)
+     HW_W:           (-1200, -2400) 1200x6600 (touch HW_N W, HW_S W, City W)
+     NewCity:        (-2800, -2400) 1600x1600 (touch HW_W N)
+     Quarry:         (-2800, 900)   1600x1600 (touch HW_W mid-W)
+     Sawmill:        (4400, 900)    1600x1600 (touch HW_E mid-E)
+     District:       (200, 5400)    1600x1600 (touch HW_S mid-S)
+  ======================================================================= */
   const BASE_SEGMENTS = {
-    city: { id: 'city', name: 'TRUCK CITY', sub: 'Centro da cidade', ox: 0, oy: 0, w: 2000, h: 2000, padX: 0, padY: 0, dead: 'Fim da via urbana. Use as saídas para o Anel Rodoviário.' },
-    // Anel Rodoviário (Retângulo -2200..3000)
-    hw_n: { id: 'hw_n', name: 'BR-116 NORTE', sub: 'Anel Rodoviário · Leste/Oeste', ox: -2200, oy: -2200, w: 5200, h: 1200, padX: 0, padY: 800, traffic: LANES_H, dead: 'Fim do trecho norte do anel.' },
-    hw_e: { id: 'hw_e', name: 'BR-116 LESTE', sub: 'Anel Rodoviário · Sul/Norte', ox: 3000, oy: -2200, w: 1200, h: 5200, padX: 800, padY: 0, traffic: LANES_V, dead: 'Fim do trecho leste do anel.' },
-    hw_s: { id: 'hw_s', name: 'BR-116 SUL', sub: 'Anel Rodoviário · Oeste/Leste', ox: -2200, oy: 3000, w: 5200, h: 1200, padX: 0, padY: 800, traffic: LANES_H, dead: 'Fim do trecho sul do anel.' },
-    hw_w: { id: 'hw_w', name: 'BR-116 OESTE', sub: 'Anel Rodoviário · Norte/Sul', ox: -2200, oy: -2200, w: 1200, h: 5200, padX: 800, padY: 0, traffic: LANES_V, dead: 'Fim do trecho oeste do anel.' },
-    // Destinos (Anexos ao Anel)
-    newcity: { id: 'newcity', name: 'NOVA CIDADE', sub: 'Zona de construção & Logística', ox: -3800, oy: -2200, w: 1600, h: 1600, padX: 600, padY: 400, dead: 'Oeste → Pedreira | Leste → Serraria | Sul → Anel.' },
-    quarry:  { id: 'quarry',  name: 'PEDREIRA', sub: 'Complexo minerador', ox: -3800, oy: 200, w: 1600, h: 1600, padX: 500, padY: 300, dead: 'Norte → Nova Cidade | Sul → Anel Oeste.' },
-    sawmill: { id: 'sawmill', name: 'SERRARIA', sub: 'Processamento de madeira', ox: 3000, oy: 200, w: 1600, h: 1600, padX: 500, padY: 300, dead: 'Sul → Anel Leste.' },
-    district:{ id: 'district',name: 'DISTRITO INDUSTRIAL', sub: 'Zona logística & Porto Seco', ox: 600, oy: 3000, w: 1600, h: 1600, padX: 600, padY: 400, dead: 'Norte → Anel Sul.' },
+    city:     { id: 'city', name: 'TRUCK CITY', sub: 'Centro da cidade', ox: 0, oy: 0, w: 2000, h: 2000, padX: 0, padY: 0, dead: 'Fim da via urbana. Use as saídas para o Anel Rodoviário.' },
+    hw_n:     { id: 'hw_n', name: 'BR-116 NORTE', sub: 'Anel Rodoviário · Leste/Oeste', ox: -1200, oy: -2400, w: 4400, h: 1200, padX: 0, padY: 800, traffic: LANES_H, dead: 'Fim do trecho norte do anel.' },
+    hw_e:     { id: 'hw_e', name: 'BR-116 LESTE', sub: 'Anel Rodoviário · Sul/Norte', ox: 3200, oy: -2400, w: 1200, h: 6600, padX: 800, padY: 0, traffic: LANES_V, dead: 'Fim do trecho leste do anel.' },
+    hw_s:     { id: 'hw_s', name: 'BR-116 SUL', sub: 'Anel Rodoviário · Oeste/Leste', ox: -1200, oy: 4200, w: 4400, h: 1200, padX: 0, padY: 800, traffic: LANES_H, dead: 'Fim do trecho sul do anel.' },
+    hw_w:     { id: 'hw_w', name: 'BR-116 OESTE', sub: 'Anel Rodoviário · Norte/Sul', ox: -1200, oy: -2400, w: 1200, h: 6600, padX: 800, padY: 0, traffic: LANES_V, dead: 'Fim do trecho oeste do anel.' },
+    newcity:  { id: 'newcity', name: 'NOVA CIDADE', sub: 'Zona de construção', ox: -2800, oy: -2400, w: 1600, h: 1600, padX: 600, padY: 400, dead: 'Oeste → Pedreira | Sul → Anel Oeste.' },
+    quarry:   { id: 'quarry', name: 'PEDREIRA', sub: 'Complexo minerador', ox: -2800, oy: 900, w: 1600, h: 1600, padX: 500, padY: 300, dead: 'Norte → Nova Cidade | Sul → Anel Oeste.' },
+    sawmill:  { id: 'sawmill', name: 'SERRARIA', sub: 'Processamento de madeira', ox: 4400, oy: 900, w: 1600, h: 1600, padX: 500, padY: 300, dead: 'Oeste → Anel Leste.' },
+    district: { id: 'district', name: 'DISTRITO INDUSTRIAL', sub: 'Zona logística', ox: 200, oy: 5400, w: 1600, h: 1600, padX: 600, padY: 400, dead: 'Norte → Anel Sul.' },
   };
 
-  /* ================= PORTAIS BASE (Anel + Destinos + City<->Anel Direto) ================= */
+  /* ================= PORTAIS (Alinhados às Pistas Centrais) =================
+     MG=80. arrive.x=600 (pista vertical) | arrive.y=600 (pista horizontal)
+     Rural roads: center x=1000. City roads: center x=1000/y=1000.
+  ======================================================================= */
   const BASE_PORTALS = [
-    { seg: 'city', edge: 'W', min: 800, max: 1200, to: 'hw_w', arrive: { x: 1150, y: 3200, axis: 'y' }, spread: 150 },
-    { seg: 'hw_w', edge: 'E', min: 3000, max: 3400, to: 'city', arrive: { x: 50, y: 1000, axis: 'y' }, spread: 150 },
-    { seg: 'city', edge: 'E', min: 800, max: 1200, to: 'hw_e', arrive: { x: 50, y: 3200, axis: 'y' }, spread: 150 },
-    { seg: 'hw_e', edge: 'W', min: 3000, max: 3400, to: 'city', arrive: { x: 1950, y: 1000, axis: 'y' }, spread: 150 },
+    // City <-> Rural_N (y=0)
+    { seg: 'city', edge: 'N', min: 800, max: 1200, to: 'rural_n', arrive: { x: 1000, y: 1150, axis: 'x' }, spread: 150 },
+    { seg: 'rural_n', edge: 'S', min: 800, max: 1200, to: 'city', arrive: { x: 1000, y: 50, axis: 'x' }, spread: 150 },
+    // Rural_N <-> HW_N (y=-1200 / HW_N local y=1200)
+    { seg: 'rural_n', edge: 'N', min: 800, max: 1200, to: 'hw_n', arrive: { x: 2200, y: 600, axis: 'x' }, spread: 150 }, // World x=1000 -> HW_N local x=2200
+    { seg: 'hw_n', edge: 'S', min: 2000, max: 2400, to: 'rural_n', arrive: { x: 1000, y: 50, axis: 'x' }, spread: 150 },
 
-    // Anel Cantos (Conexão Anel Contínuo)
-    { seg: 'hw_n', edge: 'W', min: 400, max: 800, to: 'hw_w', arrive: { x: 550, y: 50, axis: 'y' }, spread: 100 },
-    { seg: 'hw_w', edge: 'N', min: 400, max: 800, to: 'hw_n', arrive: { x: 50, y: 550, axis: 'x' }, spread: 100 },
-    { seg: 'hw_n', edge: 'E', min: 400, max: 800, to: 'hw_e', arrive: { x: 50, y: 550, axis: 'y' }, spread: 100 },
-    { seg: 'hw_e', edge: 'N', min: 400, max: 800, to: 'hw_n', arrive: { x: 5150, y: 50, axis: 'x' }, spread: 100 },
-    { seg: 'hw_s', edge: 'W', min: 400, max: 800, to: 'hw_w', arrive: { x: 1150, y: 5150, axis: 'y' }, spread: 100 },
-    { seg: 'hw_w', edge: 'S', min: 400, max: 800, to: 'hw_s', arrive: { x: 50, y: 550, axis: 'x' }, spread: 100 },
-    { seg: 'hw_s', edge: 'E', min: 400, max: 800, to: 'hw_e', arrive: { x: 1150, y: 5150, axis: 'y' }, spread: 100 },
-    { seg: 'hw_e', edge: 'S', min: 400, max: 800, to: 'hw_s', arrive: { x: 50, y: 550, axis: 'x' }, spread: 100 },
+    // City <-> Rural_S (y=2000)
+    { seg: 'city', edge: 'S', min: 800, max: 1200, to: 'rural_s', arrive: { x: 1000, y: 50, axis: 'x' }, spread: 150 },
+    { seg: 'rural_s', edge: 'N', min: 800, max: 1200, to: 'city', arrive: { x: 1000, y: 1950, axis: 'x' }, spread: 150 },
+    // Rural_S <-> HW_S (y=3000 / HW_S local y=0)
+    { seg: 'rural_s', edge: 'S', min: 800, max: 1200, to: 'hw_s', arrive: { x: 2200, y: 600, axis: 'x' }, spread: 150 }, // World x=1000 -> HW_S local x=2200
+    { seg: 'hw_s', edge: 'N', min: 2000, max: 2400, to: 'rural_s', arrive: { x: 1000, y: 950, axis: 'x' }, spread: 150 },
 
-    // HW_W (W) <-> NewCity (E)
+    // City <-> HW_W (x=0 / HW_W local x=1200) | World y=1000 -> HW_W local y=3400
+    { seg: 'city', edge: 'W', min: 800, max: 1200, to: 'hw_w', arrive: { x: 600, y: 3400, axis: 'y' }, spread: 150 },
+    { seg: 'hw_w', edge: 'E', min: 3200, max: 3600, to: 'city', arrive: { x: 50, y: 1000, axis: 'y' }, spread: 150 },
+    // City <-> HW_E (x=2000 / HW_E local x=0) | World y=1000 -> HW_E local y=3400
+    { seg: 'city', edge: 'E', min: 800, max: 1200, to: 'hw_e', arrive: { x: 600, y: 3400, axis: 'y' }, spread: 150 },
+    { seg: 'hw_e', edge: 'W', min: 3200, max: 3600, to: 'city', arrive: { x: 1950, y: 1000, axis: 'y' }, spread: 150 },
+
+    // HW_N <-> HW_W (NW Corner -1200, -2400)
+    { seg: 'hw_n', edge: 'W', min: 400, max: 800, to: 'hw_w', arrive: { x: 600, y: 400, axis: 'y' }, spread: 100 },
+    { seg: 'hw_w', edge: 'N', min: 400, max: 800, to: 'hw_n', arrive: { x: 400, y: 600, axis: 'x' }, spread: 100 },
+    // HW_N <-> HW_E (NE Corner 3200, -2400) HW_N local x=4400
+    { seg: 'hw_n', edge: 'E', min: 400, max: 800, to: 'hw_e', arrive: { x: 600, y: 400, axis: 'y' }, spread: 100 },
+    { seg: 'hw_e', edge: 'N', min: 400, max: 800, to: 'hw_n', arrive: { x: 4000, y: 600, axis: 'x' }, spread: 100 },
+
+    // HW_S <-> HW_W (SW Corner -1200, 4200) HW_W local y=6600
+    { seg: 'hw_s', edge: 'W', min: 400, max: 800, to: 'hw_w', arrive: { x: 600, y: 6200, axis: 'y' }, spread: 100 },
+    { seg: 'hw_w', edge: 'S', min: 400, max: 800, to: 'hw_s', arrive: { x: 400, y: 600, axis: 'x' }, spread: 100 },
+    // HW_S <-> HW_E (SE Corner 3200, 4200) HW_S local x=4400
+    { seg: 'hw_s', edge: 'E', min: 400, max: 800, to: 'hw_e', arrive: { x: 600, y: 6200, axis: 'y' }, spread: 100 },
+    { seg: 'hw_e', edge: 'S', min: 400, max: 800, to: 'hw_s', arrive: { x: 4000, y: 600, axis: 'x' }, spread: 100 },
+
+    // HW_W <-> NewCity (HW_W x=0, y~800 | NewCity x=1600, y~800)
     { seg: 'hw_w', edge: 'W', min: 600, max: 1000, to: 'newcity', arrive: { x: 1550, y: 800, axis: 'y' }, spread: 150 },
     { seg: 'newcity', edge: 'E', min: 600, max: 1000, to: 'hw_w', arrive: { x: 50, y: 800, axis: 'y' }, spread: 150 },
 
-    // HW_W (E) <-> Quarry (W)
-    { seg: 'hw_w', edge: 'E', min: 3000, max: 3400, to: 'quarry', arrive: { x: 50, y: 800, axis: 'y' }, spread: 150 },
-    { seg: 'quarry', edge: 'W', min: 600, max: 1000, to: 'hw_w', arrive: { x: 1150, y: 3200, axis: 'y' }, spread: 150 },
+    // HW_W <-> Quarry (HW_W x=0, y~4100 | Quarry x=1600, y~800)
+    { seg: 'hw_w', edge: 'W', min: 3900, max: 4300, to: 'quarry', arrive: { x: 1550, y: 800, axis: 'y' }, spread: 150 },
+    { seg: 'quarry', edge: 'E', min: 600, max: 1000, to: 'hw_w', arrive: { x: 50, y: 4100, axis: 'y' }, spread: 150 },
 
-    // HW_E (E) <-> Sawmill (W)
-    { seg: 'hw_e', edge: 'E', min: 3000, max: 3400, to: 'sawmill', arrive: { x: 50, y: 800, axis: 'y' }, spread: 150 },
-    { seg: 'sawmill', edge: 'W', min: 600, max: 1000, to: 'hw_e', arrive: { x: 1150, y: 3200, axis: 'y' }, spread: 150 },
+    // HW_E <-> Sawmill (HW_E x=1200, y~4100 | Sawmill x=0, y~800)
+    { seg: 'hw_e', edge: 'E', min: 3900, max: 4300, to: 'sawmill', arrive: { x: 50, y: 800, axis: 'y' }, spread: 150 },
+    { seg: 'sawmill', edge: 'W', min: 600, max: 1000, to: 'hw_e', arrive: { x: 1150, y: 4100, axis: 'y' }, spread: 150 },
 
-    // HW_S (S) <-> District (N)
-    { seg: 'hw_s', edge: 'S', min: 3400, max: 3800, to: 'district', arrive: { x: 800, y: 50, axis: 'x' }, spread: 150 },
-    { seg: 'district', edge: 'N', min: 600, max: 1000, to: 'hw_s', arrive: { x: 3600, y: 1150, axis: 'x' }, spread: 150 },
+    // HW_S <-> District (HW_S y=1200, x~2200 | District y=0, x~800)
+    { seg: 'hw_s', edge: 'S', min: 2000, max: 2400, to: 'district', arrive: { x: 800, y: 50, axis: 'x' }, spread: 150 },
+    { seg: 'district', edge: 'N', min: 600, max: 1000, to: 'hw_s', arrive: { x: 2200, y: 1150, axis: 'x' }, spread: 150 },
   ];
 
-  /* ================= ZONAS BASE (City + Destinos) ================= */
+  /* ================= ZONAS BASE ================= */
   const BASE_ZONES = {
     cargo:     { seg: 'city',     x: 1180, y: 1110, w: 300, h: 170, color: 0xffd400, label: 'ZONA DE CARGA' },
     work:      { seg: 'city',     x: 180,  y: 720,  w: 300, h: 170, color: 0x2f7df6, label: 'ZONA DE OBRA' },
@@ -87,7 +120,7 @@
     port:      { seg: 'district', x: 1100, y: 720,  w: 300, h: 170, color: 0x1abc9c, label: 'PORTO SECO' },
   };
 
-  /* ================= ESCRITÓRIO / SALA (Fix City) ================= */
+  /* ================= CONSTANTES FIXAS ================= */
   const OFFICE = CFG.office, OFFICE_DOOR = { x: 1350, y: 792, r: 72 }, OFFICE_EXIT = { x: 1350, y: 812 };
   const ROOM = CFG.room, ROOM_WALK = { x0: ROOM.x+26, y0: ROOM.y+100, x1: ROOM.x+ROOM.w-26, y1: ROOM.y+ROOM.h-26 }, ROOM_SPAWN = { x: ROOM.x+400, y: ROOM.y+440 }, ROOM_EXIT = { x: ROOM.x+400, y: ROOM.y+515, r: 64 }, ROOM_PC = { x: ROOM.x+570, y: ROOM.y+222, r: 76 };
   const TREES = [[120,120],[310,80],[520,150],[730,100],[210,205],[110,570],[300,620],[520,560],[720,640],[640,790],[90,790],[1210,100],[1370,70],[1500,160],[1290,200],[1190,220],[1200,1400],[1420,1480],[1280,1650],[1500,1780],[1180,1880],[1380,1900],[150,1280],[400,1400],[700,1320],[260,1650],[520,1850],[800,1600],[100,1900],[460,1940],[1880,180],[1920,640],[1900,1300],[1850,1700],[1930,1900],[1170,835],[1530,835]];
@@ -104,7 +137,6 @@
     init(data){ this.difficulty = data?.difficulty || TC.difficulty; this.isExpanded = this.difficulty.map === 'expanded'; }
 
     create(){
-      /* --- MERGE DATA BY DIFFICULTY --- */
       if(this.isExpanded){
         this.SEGMENTS = { ...BASE_SEGMENTS, ...RURAL.SEGMENTS };
         this.PORTALS = [ ...BASE_PORTALS, ...RURAL.PORTALS ];
@@ -118,17 +150,14 @@
         this.SEGMENTS.city.dead = 'Fim do mapa clássico. Volte para a cidade.';
       }
 
-      /* --- STATE --- */
       this.seg = this.SEGMENTS.city; this.state='driving'; this.indoor=false; this.uiOpen=false; this.busy=false; this.teleporting=false; this.target=null; this.stuckTime=0; this.interaction=null; this.zoneInside={}; this.zoneGfx={}; this.solids={}; this.inSolids=[]; this.portalCooldown=0; this.noticeCooldown=0; this.hitCooldown=0; this.dwell=0; this.paintKey=null; this.cargoKey=null; this.beaconKey=undefined; this.blockers=[{x:0,y:0,r:72,hw:40},{x:0,y:0,r:14,hw:14}];
       Object.keys(this.SEGMENTS).forEach(id=>this.solids[id]=[]);
 
       this.buildTextures(); this.traffic = TC.createTraffic(this);
 
-      /* --- BUILD WORLD --- */
       this.buildCity();
       if(this.isExpanded){
-        RURAL.buildRuralNorth(this);
-        RURAL.buildRuralSouth(this);
+        RURAL.buildRuralNorth(this); RURAL.buildRuralSouth(this);
         this.buildHighwayRing();
         this.buildNewCity(); this.buildQuarry(); this.buildSawmill(); this.buildDistrict();
       }
@@ -161,10 +190,46 @@
     makeZone(key){ const z=this.ZONES[key]; this.zoneGfx[key]=this.add.graphics().setDepth(2); this.drawZone(key,false); this.add.text(z.x+z.w/2,z.y+z.h/2,z.label,{fontFamily:'monospace',fontSize:'22px',fontStyle:'bold',color:'#fff',stroke:'#000',strokeThickness:4}).setOrigin(0.5).setDepth(3); }
     drawZone(key,act){ const z=this.ZONES[key],g=this.zoneGfx[key]; g.clear();g.fillStyle(z.color,act?0.75:0.32);g.fillRect(z.x,z.y,z.w,z.h);g.lineStyle(2,z.color,act?0.5:0.28);for(let d=24;d<z.w+z.h;d+=24)g.lineBetween(z.x+Math.min(d,z.w),z.y+Math.max(0,d-z.w),z.x+Math.max(0,d-z.h),z.y+Math.min(d,z.h));g.lineStyle(4,z.color,1);g.strokeRect(z.x,z.y,z.w,z.h); }
 
-    /* --- ANEL RODOVIÁRIO --- */
-    buildHighwayRing(){ this._buildHwyHoriz('hw_n', -2200, -2200, 5200, 1200, 99, 'NORTE'); this._buildHwyVert('hw_e', 3000, -2200, 1200, 5200, 100, 'LESTE'); this._buildHwyHoriz('hw_s', -2200, 3000, 5200, 1200, 101, 'SUL'); this._buildHwyVert('hw_w', -2200, -2200, 1200, 5200, 102, 'OESTE'); }
-    _buildHwyHoriz(id, ox, oy, w, h, seed, name){ const S=this.SEGMENTS[id], sol=this.solids[id]; this.add.tileSprite(ox, oy-S.padY, w, h+2*S.padY, 'tex-grass').setOrigin(0).setDepth(0); this.add.tileSprite(ox, oy, w, h, 'tex-asphalt').setOrigin(0).setDepth(1); this.add.tileSprite(ox, oy-16, w, 16, 'tex-rail').setOrigin(0).setDepth(3); this.add.tileSprite(ox, oy+h, w, 16, 'tex-rail').setOrigin(0).setDepth(3); this.addSolid(sol,ox,oy-32,w,32);this.addSolid(sol,ox,oy+h,w,32); const mg=this.add.graphics().setDepth(2); mg.fillStyle(0xe8c93a,1);mg.fillRect(ox,oy+534,w,4);mg.fillRect(ox,oy+538,w,4); mg.fillStyle(0xf2f2f2,1);mg.fillRect(ox,oy+62,w,4);mg.fillRect(ox,oy+h-66,w,4); mg.fillStyle(0xf2f2f2,0.7);for(let x=0;x<w;x+=80){mg.fillRect(ox+x,oy+440,40,4);mg.fillRect(ox+x,oy+632,40,4);} this.addSign(ox+200,oy+600,name+' · ANEL'); for(let x=200;x<w;x+=400){this.add.image(ox+x,oy-200,'tex-tree').setOrigin(0.5,0.47).setDepth(12);this.add.image(ox+x,oy+h+200,'tex-tree').setOrigin(0.5,0.47).setDepth(12);} }
-    _buildHwyVert(id, ox, oy, w, h, seed, name){ const S=this.SEGMENTS[id], sol=this.solids[id]; this.add.tileSprite(ox-S.padX,oy,w+2*S.padX,h,'tex-grass').setOrigin(0).setDepth(0); this.add.tileSprite(ox,oy,w,h,'tex-asphalt').setOrigin(0).setDepth(1); this.add.tileSprite(ox-16,oy,16,h,'tex-rail').setOrigin(0).setDepth(3); this.add.tileSprite(ox+w,oy,16,h,'tex-rail').setOrigin(0).setDepth(3); this.addSolid(sol,ox-32,oy,32,h);this.addSolid(sol,ox+w,oy,32,h); const mg=this.add.graphics().setDepth(2); mg.fillStyle(0xe8c93a,1);mg.fillRect(ox+534,oy,4,h);mg.fillRect(ox+538,oy,4,h); mg.fillStyle(0xf2f2f2,1);mg.fillRect(ox+62,oy,4,h);mg.fillRect(ox+w-66,oy,4,h); mg.fillStyle(0xf2f2f2,0.7);for(let y=0;y<h;y+=80){mg.fillRect(ox+440,oy+y,4,40);mg.fillRect(ox+632,oy+y,4,40);} this.addSign(ox+600,oy+200,name+' · ANEL'); for(let y=200;y<h;y+=400){this.add.image(ox-200,oy+y,'tex-tree').setOrigin(0.5,0.47).setDepth(12);this.add.image(ox+w+200,oy+y,'tex-tree').setOrigin(0.5,0.47).setDepth(12);} }
+    /* --- ANEL RODOVIÁRIO (Solids nos Guardrails Reais) --- */
+    buildHighwayRing(){ this._buildHwyHoriz('hw_n', -1200, -2400, 4400, 1200, 99, 'NORTE'); this._buildHwyVert('hw_e', 3200, -2400, 1200, 6600, 100, 'LESTE'); this._buildHwyHoriz('hw_s', -1200, 4200, 4400, 1200, 101, 'SUL'); this._buildHwyVert('hw_w', -1200, -2400, 1200, 6600, 102, 'OESTE'); }
+
+    // Horizontal: Road Y 344..856 (center 600). Rails at Y 320 and 872.
+    _buildHwyHoriz(id, ox, oy, w, h, seed, name){
+      const S=this.SEGMENTS[id], sol=this.solids[id], rnd=ART.mulberry32(seed);
+      this.add.tileSprite(ox, oy-S.padY, w, h+2*S.padY, 'tex-grass').setOrigin(0).setDepth(0);
+      this.add.tileSprite(ox, oy, w, h, 'tex-asphalt').setOrigin(0).setDepth(1);
+      // Guardrails (Solids + Visual)
+      this.add.tileSprite(ox, oy-16, w, 16, 'tex-rail').setOrigin(0).setDepth(3);
+      this.add.tileSprite(ox, oy+h, w, 16, 'tex-rail').setOrigin(0).setDepth(3);
+      this.addSolid(sol, ox, oy-32, w, 32); // Top rail solid
+      this.addSolid(sol, ox, oy+h, w, 32);  // Bottom rail solid
+      // Markings
+      const mg=this.add.graphics().setDepth(2);
+      mg.fillStyle(0xe8c93a,1); mg.fillRect(ox, oy+534, w, 4); mg.fillRect(ox, oy+538, w, 4); // Yellow center (y=536)
+      mg.fillStyle(0xf2f2f2,1); mg.fillRect(ox, oy+62, w, 4); mg.fillRect(ox, oy+h-66, w, 4); // White edges (y=320/872 approx)
+      mg.fillStyle(0xf2f2f2,0.7); for(let x=0;x<w;x+=80){ mg.fillRect(ox+x, oy+440, 40, 4); mg.fillRect(ox+x, oy+632, 40, 4); } // Dashed between lanes
+      this.addSign(ox+200, oy+600, name+' · ANEL');
+      for(let x=200;x<w;x+=400){ this.add.image(ox+x, oy-200, 'tex-tree').setOrigin(0.5,0.47).setDepth(12); this.add.image(ox+x, oy+h+200, 'tex-tree').setOrigin(0.5,0.47).setDepth(12); }
+    }
+
+    // Vertical: Road X 344..856 (center 600). Rails at X 320 and 872.
+    _buildHwyVert(id, ox, oy, w, h, seed, name){
+      const S=this.SEGMENTS[id], sol=this.solids[id], rnd=ART.mulberry32(seed);
+      this.add.tileSprite(ox-S.padX, oy, w+2*S.padX, h, 'tex-grass').setOrigin(0).setDepth(0);
+      this.add.tileSprite(ox, oy, w, h, 'tex-asphalt').setOrigin(0).setDepth(1);
+      // Guardrails
+      this.add.tileSprite(ox-16, oy, 16, h, 'tex-rail').setOrigin(0).setDepth(3);
+      this.add.tileSprite(ox+w, oy, 16, h, 'tex-rail').setOrigin(0).setDepth(3);
+      this.addSolid(sol, ox-32, oy, 32, h); // Left rail solid
+      this.addSolid(sol, ox+w, oy, 32, h);  // Right rail solid
+      // Markings
+      const mg=this.add.graphics().setDepth(2);
+      mg.fillStyle(0xe8c93a,1); mg.fillRect(ox+534, oy, 4, h); mg.fillRect(ox+538, oy, 4, h); // Yellow center (x=536)
+      mg.fillStyle(0xf2f2f2,1); mg.fillRect(ox+62, oy, 4, h); mg.fillRect(ox+w-66, oy, 4, h); // White edges (x=320/872 approx)
+      mg.fillStyle(0xf2f2f2,0.7); for(let y=0;y<h;y+=80){ mg.fillRect(ox+440, oy+y, 4, 40); mg.fillRect(ox+632, oy+y, 4, 40); } // Dashed
+      this.addSign(ox+600, oy+200, name+' · ANEL');
+      for(let y=200;y<h;y+=400){ this.add.image(ox-200, oy+y, 'tex-tree').setOrigin(0.5,0.47).setDepth(12); this.add.image(ox+w+200, oy+y, 'tex-tree').setOrigin(0.5,0.47).setDepth(12); }
+    }
 
     /* --- DESTINOS --- */
     buildNewCity(){ const S=this.SEGMENTS.newcity, sol=this.solids.newcity, ox=S.ox, oy=S.oy; this.add.tileSprite(ox-S.padX,oy-S.padY,S.w+2*S.padX,S.h+2*S.padY,'tex-dirt').setOrigin(0).setDepth(0); this.add.tileSprite(ox+600,oy,200,S.h,'tex-asphalt').setOrigin(0).setDepth(1); this.add.tileSprite(ox,oy+600,S.w,200,'tex-asphalt').setOrigin(0).setDepth(1); const g=this.add.graphics().setDepth(2); g.fillStyle(0xe8d44d,1);for(let y=0;y<S.h;y+=80)g.fillRect(ox+698,oy+y,4,40);for(let x=0;x<S.w;x+=80)g.fillRect(ox+x,oy+698,40,4); g.fillStyle(0xf2f2f2,0.8);g.fillRect(ox+606,oy,4,S.h);g.fillRect(ox+790,oy,4,S.h);g.fillRect(ox,oy+606,S.w,4);g.fillRect(ox,oy+790,S.w,4); this.makeZone('build'); this.add.image(ox+60,oy+60,'tex-site').setOrigin(0).setDepth(4);this.addSolid(sol,ox+60,oy+60,640,420); [[250,220],[520,330]].forEach(p=>this.add.image(ox+60+p[0],oy+60+p[1],'tex-crane').setDepth(15)); const m=this.add.graphics().setDepth(4); [[1350,250,0xd9c07a],[1120,160,0xb0aca4]].forEach(p=>{m.fillStyle(0x000000,0.22);m.fillCircle(ox+p[0]+6,oy+p[1]+8,62);m.fillStyle(p[2],1);m.fillCircle(ox+p[0],oy+p[1],62);m.fillStyle(0xffffff,0.2);m.fillCircle(ox+p[0]-12,oy+p[1]-12,30);this.addSolid(sol,ox+p[0]-56,oy+p[1]-56,112,112);}); this.add.text(ox+1180,oy+800,'NOVA CIDADE\nEM CONSTRUÇÃO',{fontFamily:'monospace',fontSize:'24px',fontStyle:'bold',color:'#fff',align:'center',backgroundColor:'#b8431f',padding:{x:12,y:8}}).setOrigin(0.5).setDepth(6); this.addSign(ox+800,oy+1500,'▼ ANEL OESTE → PEDREIRA  |  ANEL LESTE → SERRARIA'); }
@@ -203,7 +268,7 @@
     truckHit(cx,cy,hd){const hx=TRUCK.halfL,hy=TRUCK.halfW,cs=Math.cos(hd),sn=Math.sin(hd),ac=Math.abs(cs),as=Math.abs(sn),ex=ac*hx+as*hy,ey=as*hx+ac*hy;const ls=[this.solids[this.seg.id],this.traffic.solids];for(let n=0;n<2;n++)for(const s of ls[n]){const dx=s.cx-cx,dy=s.cy-cy,rr=TRUCK_RADIUS+s.r;if(dx*dx+dy*dy>rr*rr)continue;const hw=s.w/2,hh=s.h/2;if(Math.abs(dx)>=ex+hw)continue;if(Math.abs(dy)>=ey+hh)continue;const du=dx*cs+dy*sn;if(Math.abs(du)>=hx+(hw*ac+hh*as))continue;const dv=-dx*sn+dy*cs;if(Math.abs(dv)>=hy+(hw*as+hh*ac))continue;return s;}return null;}
     applyDamage(d){STORE.damage(d);this.cameras.main.shake(140,0.004);if(this.hitCooldown<=0){this.hitCooldown=1.2;TC.ui.flash('Colisão! Condição: '+Math.round(STORE.data.condition)+'%',1800);}}
 
-    /* --- PORTALS --- */
+    /* --- PORTALS (Use this.SEGMENTS / this.PORTALS) --- */
     portalAt(cx,cy){const seg=this.seg,MG=80,lx=cx-seg.ox,ly=cy-seg.oy;for(const p of this.PORTALS){if(p.seg!==seg.id)continue;let hit=false,lat=0;if(p.edge==='S'){hit=ly>=seg.h-MG;lat=lx;}else if(p.edge==='N'){hit=ly<=MG;lat=lx;}else if(p.edge==='E'){hit=lx>=seg.w-MG;lat=ly;}else{hit=lx<=MG;lat=ly;}if(hit&&lat>=p.min&&lat<=p.max)return p;}return null;}
     checkPortal(){const t=this.truck;if(this.state!=='driving'||this.teleporting||this.indoor||this.portalCooldown>0||!t.portalHit)return;this.startTeleport(t.portalHit);}
     startTeleport(p){this.teleporting=true;this.clearTarget();TC.ui.resetInputs();const cam=this.cameras.main;cam.fadeOut(200,0,0,0);this.time.delayedCall(230,()=>{const t=this.truck,from=this.seg,to=this.SEGMENTS[p.to];const latX=p.edge==='N'||p.edge==='S';const lat=latX?t.cx-from.ox:t.cy-from.oy;const off=clamp(lat-(p.min+p.max)/2,-p.spread,p.spread);let nx=to.ox+p.arrive.x,ny=to.oy+p.arrive.y;if(p.arrive.axis==='x')nx+=off;else ny+=off;t.cx=nx;t.cy=ny;t.rx=nx-Math.cos(t.heading)*TRUCK.rearToCenter;t.ry=ny-Math.sin(t.heading)*TRUCK.rearToCenter;t.portalHit=null;this.setSegment(to);this.syncVisuals();cam.stopFollow();cam.centerOn(nx,ny);cam.startFollow(this.truckView,true,0.08,0.08);cam.fadeIn(240,0,0,0);this.portalCooldown=1.5;this.teleporting=false;TC.ui.banner(to.name,to.sub);});}
@@ -213,7 +278,6 @@
     zoneContains(cs,key){const z=this.ZONES[key];if(!z||z.seg!==this.seg.id)return false;const t=ZONE_TOL;return cs.every(p=>p.x>=z.x-t&&p.x<=z.x+z.w+t&&p.y>=z.y-t&&p.y<=z.y+z.h+t);}
     updateMission(dt){const m=STORE.data.mission;if(!m){this.dwell=0;return;}const c=STORE.contract(m.id),zk=m.stage==='pickup'?'cargo':c.to,iz=this.zoneContains(this.truckCorners(),zk),st=Math.abs(this.truck.speed)<6;if(m.stage==='transit'){m.timeLeft-=dt;STORE.markDirty();}if(iz&&st)this.dwell+=dt;else this.dwell=Math.max(0,this.dwell-dt*2);if(this.dwell>=DWELL_TIME){this.dwell=0;if(m.stage==='pickup'){m.stage='transit';m.timeLeft=c.time;m.damage=0;STORE.touch();TC.ui.flash('Carga carregada! Siga para '+STORE.DEST[c.to].name+'.',3400);}else{const r=STORE.completeMission();if(r)this.showSummary(r);}}}
     showSummary(r){const f=STORE.fmt;let h='<div class="sum-card"><div class="sum-head">ENTREGA CONCLUÍDA</div><div class="sum-title">'+r.title+'</div><dl><div><dt>Pagamento base</dt><dd>'+f(r.base)+'</dd></div>';if(r.bonus)h+='<div class="plus"><dt>Bônus rapidez</dt><dd>+'+f(r.bonus)+'</dd></div>';if(r.late)h+='<div class="minus"><dt>Atraso</dt><dd>-'+f(r.late)+'</dd></div>';if(r.dmg)h+='<div class="minus"><dt>Avarias</dt><dd>-'+f(r.dmg)+'</dd></div>';h+='<div class="total"><dt>Total</dt><dd>'+f(r.total)+'</dd></div></dl>';if(r.levelUp)h+='<div class="sum-level">Nível '+r.level+'! Novos contratos.</div>';h+='<button class="btn primary" data-close>Continuar</button></div>';TC.ui.showSummary(h);}
-
     portalPoint(p){const s=this.SEGMENTS[p.seg],mid=(p.min+p.max)/2;if(p.edge==='S')return{x:s.ox+mid,y:s.oy+s.h};if(p.edge==='N')return{x:s.ox+mid,y:s.oy};if(p.edge==='E')return{x:s.ox+s.w,y:s.oy+mid};return{x:s.ox,y:s.oy+mid};}
     nextHop(from,to){if(from===to)return null;const q=[[from]],seen={[from]:true};while(q.length){const path=q.shift(),last=path[path.length-1];for(const p of this.PORTALS){if(p.seg!==last||seen[p.to])continue;const np=path.concat(p.to);if(p.to===to)return np[1];seen[p.to]=true;q.push(np);}}return null;}
     navInfo(zk){const z=this.ZONES[zk];if(!z)return null;const ref=this.state==='driving'?{x:this.truck.cx,y:this.truck.cy}:{x:this.p.x,y:this.p.y};let tx,ty,ex=false;if(z.seg===this.seg.id){tx=z.x+z.w/2;ty=z.y+z.h/2;}else{const hp=this.nextHop(this.seg.id,z.seg);if(!hp)return null;let b=null,bd=1/0;this.PORTALS.forEach(p=>{if(p.seg!==this.seg.id||p.to!==hp)return;const pt=this.portalPoint(p),d=Math.hypot(pt.x-ref.x,pt.y-ref.y);if(d<bd){bd=d;b=pt;}});if(!b)return null;tx=b.x;ty=b.y;ex=true;}const d=Math.hypot(tx-ref.x,ty-ref.y);return{angle:Math.atan2(ty-ref.y,tx-ref.x),dist:(ex?'Saída ':'')+fmtDist(d)};}
