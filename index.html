@@ -17,7 +17,6 @@
     overflow: hidden;
   }
 
-  /* Permite rolar no celular se o painel ficar alto e mantém o botão Voltar acessível */
   #setup {
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
@@ -229,18 +228,6 @@
     margin-top: 2px;
   }
 
-  .mp-code-badge {
-    margin: 10px 0;
-    padding: 9px 12px;
-    border-radius: 10px;
-    background: rgba(245, 184, 46, 0.12);
-    border: 1px dashed rgba(245, 184, 46, 0.65);
-    font-family: monospace;
-    font-size: 14px;
-    color: #ffd978;
-    text-align: center;
-  }
-
   .mp-opt-check {
     display: flex;
     align-items: flex-start;
@@ -263,6 +250,80 @@
 
   .mp-nav-row button {
     flex: 1;
+  }
+
+  .mp-lobby-card {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .mp-lobby-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .mp-code-label {
+    font-family: monospace;
+    font-size: 14px;
+    font-weight: 700;
+    color: #ffd978;
+    word-break: break-all;
+  }
+
+  .mp-copy-btn {
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(245, 184, 46, 0.55);
+    background: rgba(245, 184, 46, 0.18);
+    color: #ffd978;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .mp-roster {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mp-roster-item {
+    display: grid;
+    grid-template-columns: 18px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: rgba(5, 9, 14, 0.65);
+    font-size: 13px;
+  }
+
+  .mp-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 2px solid rgba(255, 255, 255, 0.75);
+    display: inline-block;
+  }
+
+  .mp-roster-name {
+    font-weight: 600;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mp-roster-role {
+    font-size: 11.5px;
+    color: #93c5fd;
   }
 
   .mp-status-text {
@@ -376,40 +437,16 @@
 
     <div class="mp-main-panel">
       <div id="mp-pane-create">
-        <!-- Etapa 1: Regras compartilhadas -->
+        <!-- Etapa 1: Origem do mundo -->
         <div id="mp-stage-1">
-          <span class="mp-step-badge">Etapa 1 de 3 · Regras</span>
-          <h3>Regras da sala</h3>
-          <p>Escolha o que será compartilhado entre os jogadores da sala.</p>
-
-          <label class="mp-field-label" for="mp-create-name">Nome da sala</label>
-          <input class="mp-input" id="mp-create-name" type="text" maxlength="32" placeholder="Sala Trucker City" />
-
-          <label class="mp-field-label" for="mp-create-code">Código da sala (opcional)</label>
-          <input class="mp-input" id="mp-create-code" type="text" maxlength="16" placeholder="TRUQUE/123" />
-
-          <label class="mp-opt-check" id="mp-lbl-money">
-            <input type="checkbox" id="mp-opt-money" />
-            <span>Dinheiro compartilhado</span>
-          </label>
-          <label class="mp-opt-check">
-            <input type="checkbox" id="mp-opt-missions" />
-            <span>Missões compartilhadas</span>
-          </label>
-
-          <button class="big" type="button" id="mp-next-1" style="margin-top:10px">Próximo</button>
-        </div>
-
-        <!-- Etapa 2: Origem do mundo -->
-        <div class="hidden" id="mp-stage-2">
-          <span class="mp-step-badge">Etapa 2 de 3 · Mundo</span>
+          <span class="mp-step-badge">Etapa 1 de 3 · Mundo</span>
           <h3>Como o mundo vai começar?</h3>
-          <p>Escolha se deseja trazer seu save do modo solo ou iniciar um mundo novo.</p>
+          <p>Escolha se deseja carregar seu save do modo solo ou iniciar um mundo novo.</p>
 
           <div class="mp-choice-list">
             <button class="mp-choice-btn selected" type="button" data-mp-source="solo">
               <b>Carregar do modo solo</b>
-              <small>Mantém dinheiro, celular, frota e progresso do seu save solo (dinheiro compartilhado fica desativado).</small>
+              <small>Mantém dinheiro, celular, frota e progresso do seu save solo.</small>
             </button>
             <button class="mp-choice-btn" type="button" data-mp-source="new">
               <b>Mundo novo</b>
@@ -417,15 +454,12 @@
             </button>
           </div>
 
-          <div class="mp-nav-row">
-            <button class="ghost" type="button" id="mp-back-2">Anterior</button>
-            <button class="big" type="button" id="mp-next-2">Próximo</button>
-          </div>
+          <button class="big" type="button" id="mp-next-1">Próximo</button>
         </div>
 
-        <!-- Etapa 3: Dificuldade e gerar sala -->
-        <div class="hidden" id="mp-stage-3">
-          <span class="mp-step-badge">Etapa 3 de 3 · Dificuldade</span>
+        <!-- Etapa 2: Dificuldade -->
+        <div class="hidden" id="mp-stage-2">
+          <span class="mp-step-badge">Etapa 2 de 3 · Dificuldade</span>
           <h3>Escolha a dificuldade</h3>
           <p>Dinheiro inicial padrão: <b>$ 500</b>.</p>
 
@@ -444,9 +478,44 @@
             </button>
           </div>
 
-          <button class="big" type="button" id="mp-do-create">Gerar sala</button>
-          <div class="mp-code-badge hidden" id="mp-created-code"></div>
-          <button class="big hidden" type="button" id="mp-enter-game" style="margin-top:8px">Entrar no jogo</button>
+          <div class="mp-nav-row">
+            <button class="ghost" type="button" id="mp-back-2">Anterior</button>
+            <button class="big" type="button" id="mp-next-2">Próximo</button>
+          </div>
+        </div>
+
+        <!-- Etapa 3: Opções secundárias e Gerar sala -->
+        <div class="hidden" id="mp-stage-3">
+          <span class="mp-step-badge">Etapa 3 de 3 · Opções da sala</span>
+          <h3>Opções da sala</h3>
+          <p>Ajuste as opções secundárias e gere o código da sala.</p>
+
+          <label class="mp-field-label" for="mp-create-name">Nome da sala</label>
+          <input class="mp-input" id="mp-create-name" type="text" maxlength="32" placeholder="Sala Trucker City" />
+
+          <label class="mp-field-label" for="mp-create-code">Código da sala (opcional)</label>
+          <input class="mp-input" id="mp-create-code" type="text" maxlength="16" placeholder="TRUQUE/123" />
+
+          <label class="mp-opt-check" id="mp-lbl-money">
+            <input type="checkbox" id="mp-opt-money" />
+            <span>Dinheiro compartilhado</span>
+          </label>
+          <label class="mp-opt-check">
+            <input type="checkbox" id="mp-opt-missions" />
+            <span>Missões compartilhadas</span>
+          </label>
+
+          <button class="big" type="button" id="mp-do-create" style="margin-top:10px">Gerar sala</button>
+
+          <div class="mp-lobby-card hidden" id="mp-lobby-box">
+            <div class="mp-lobby-top">
+              <span class="mp-code-label" id="mp-created-code"></span>
+              <button class="mp-copy-btn" type="button" id="mp-copy-code">Copiar código</button>
+            </div>
+            <div class="mp-roster" id="mp-roster-list"></div>
+          </div>
+
+          <button class="big hidden" type="button" id="mp-enter-game" style="margin-top:10px">Entrar no jogo</button>
 
           <div class="mp-nav-row">
             <button class="ghost" type="button" id="mp-back-3">Anterior</button>
@@ -627,6 +696,39 @@
 <script src="js/store.js"></script>
 <script src="js/art.js"></script>
 <script src="js/art2.js"></script>
+<script>
+  (function () {
+    // Garante que ART.createTextures e store.save existam antes de game.js e store.js rodarem
+    const tcArt = window.TC && window.TC.art;
+    if (typeof window.ART === 'undefined') {
+      window.ART = {
+        createTextures(scene) {
+          if (window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
+            return window.TC.art.createTextures(scene);
+          }
+          if (tcArt && typeof tcArt.createTextures === 'function') {
+            return tcArt.createTextures(scene);
+          }
+        }
+      };
+    } else if (typeof window.ART.createTextures !== 'function') {
+      window.ART.createTextures = function (scene) {
+        if (window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
+          return window.TC.art.createTextures(scene);
+        }
+      };
+    }
+
+    const st = window.TC && window.TC.store;
+    if (st && typeof st.save !== 'function') {
+      st.save = function () {
+        try {
+          if (st.data) localStorage.setItem('truck_city_save_v1', JSON.stringify(st.data));
+        } catch (_) {}
+      };
+    }
+  })();
+</script>
 <script src="js/traffic.js"></script>
 <script src="js/convoy.js"></script>
 <script src="js/fleet.js"></script>
@@ -638,30 +740,17 @@
 <script src="js/game.js"></script>
 <script>
   (function () {
-    // Garante compatibilidade para ART.createTextures e store.save sem quebrar o jogo
-    window.addEventListener('DOMContentLoaded', () => {
-      const tcArt = window.TC && window.TC.art;
-      if (typeof window.ART === 'undefined') {
-        window.ART = {
-          createTextures(scene) {
-            if (tcArt && typeof tcArt.createTextures === 'function') {
-              return tcArt.createTextures(scene);
-            }
-          }
-        };
-      } else if (typeof window.ART.createTextures !== 'function' && tcArt && typeof tcArt.createTextures === 'function') {
-        window.ART.createTextures = tcArt.createTextures.bind(tcArt);
-      }
-
-      const st = window.TC && window.TC.store;
-      if (st && typeof st.save !== 'function') {
-        st.save = function () {
-          try {
-            if (st.data) localStorage.setItem('truck_city_save_v1', JSON.stringify(st.data));
-          } catch (_) {}
-        };
-      }
-    });
+    const st = window.TC && window.TC.store;
+    if (st && typeof st.save !== 'function') {
+      st.save = function () {
+        try {
+          if (st.data) localStorage.setItem('truck_city_save_v1', JSON.stringify(st.data));
+        } catch (_) {}
+      };
+    }
+    if (typeof window.ART !== 'undefined' && typeof window.ART.createTextures !== 'function' && window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
+      window.ART.createTextures = window.TC.art.createTextures.bind(window.TC.art);
+    }
 
     const modeButtons = document.querySelectorAll('[data-game-mode]');
     const modeCopy = document.getElementById('mode-copy');
@@ -691,7 +780,10 @@
     const diffBtns = document.querySelectorAll('[data-mp-diff]');
 
     const doCreateBtn = document.getElementById('mp-do-create');
-    const createdCodeBox = document.getElementById('mp-created-code');
+    const lobbyBox = document.getElementById('mp-lobby-box');
+    const createdCodeEl = document.getElementById('mp-created-code');
+    const copyCodeBtn = document.getElementById('mp-copy-code');
+    const rosterList = document.getElementById('mp-roster-list');
     const enterGameBtn = document.getElementById('mp-enter-game');
     const joinInput = document.getElementById('mp-join-input');
     const doJoinBtn = document.getElementById('mp-do-join');
@@ -699,6 +791,7 @@
 
     let mpSource = 'solo'; // 'solo' | 'new'
     let mpDiff = 'easy';   // 'easy' | 'medium' | 'hard'
+    let lastGeneratedCode = '';
     const INITIAL_MONEY = { easy: 500, medium: 500, hard: 500 };
 
     function showPanel(target) {
@@ -722,6 +815,7 @@
       if (stage1) stage1.classList.toggle('hidden', num !== 1);
       if (stage2) stage2.classList.toggle('hidden', num !== 2);
       if (stage3) stage3.classList.toggle('hidden', num !== 3);
+      applySourceRules();
       setFeedback('');
     }
 
@@ -735,6 +829,57 @@
           optMoney.disabled = false;
         }
       }
+    }
+
+    function getCurrentPlayerInfo() {
+      const inputName = (document.getElementById('profile-player')?.value || '').trim();
+      const storeName = (window.TC?.store?.data?.playerName || '').trim();
+      const name = inputName || storeName || 'Motorista';
+      const selectedColorEl = document.querySelector('#profile-colors .color-choice.selected');
+      const color = selectedColorEl?.dataset?.color
+        || selectedColorEl?.style?.backgroundColor
+        || window.TC?.store?.data?.characterColor
+        || '#2d7ff9';
+      return { name, color };
+    }
+
+    function renderRoster() {
+      if (!rosterList) return;
+      const hostInfo = getCurrentPlayerInfo();
+      const members = [{ name: hostInfo.name, color: hostInfo.color, role: 'Host' }];
+
+      const mp = window.TC && window.TC.multiplayer;
+      if (mp && typeof mp.getPlayers === 'function') {
+        const list = mp.getPlayers() || [];
+        list.forEach((p) => {
+          if (p && p.name && p.name !== hostInfo.name) {
+            members.push({ name: p.name, color: p.color || '#38bdf8', role: 'Na sala' });
+          }
+        });
+      }
+
+      rosterList.innerHTML = '';
+      members.forEach((m) => {
+        const row = document.createElement('div');
+        row.className = 'mp-roster-item';
+
+        const dot = document.createElement('span');
+        dot.className = 'mp-dot';
+        dot.style.background = m.color;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'mp-roster-name';
+        nameSpan.textContent = m.name;
+
+        const roleSpan = document.createElement('span');
+        roleSpan.className = 'mp-roster-role';
+        roleSpan.textContent = m.role;
+
+        row.appendChild(dot);
+        row.appendChild(nameSpan);
+        row.appendChild(roleSpan);
+        rosterList.appendChild(row);
+      });
     }
 
     function switchMpTab(tab) {
@@ -793,26 +938,24 @@
     });
 
     function prepareWorldBeforeStart() {
-      const st = window.TC && window.TC.store;
-      if (!st || !st.data) return;
+      const storeObj = window.TC && window.TC.store;
+      if (!storeObj || !storeObj.data) return;
 
       const startMoney = INITIAL_MONEY[mpDiff] ?? 500;
       if (mpSource === 'new') {
-        st.data.money = startMoney;
-        st.data.deliveries = 0;
-        st.data.earned = 0;
-        st.data.mission = null;
-        st.data.history = [];
-        st.data.fleet = [];
-        st.data.playerTruck = false;
-        st.data.flashlight = false;
-      } else {
-        // Modo solo: mantém dinheiro, celular, frota e progresso existentes
-        if (typeof st.data.money !== 'number') {
-          st.data.money = startMoney;
-        }
+        storeObj.data.money = startMoney;
+        storeObj.data.deliveries = 0;
+        storeObj.data.earned = 0;
+        storeObj.data.mission = null;
+        storeObj.data.history = [];
+        storeObj.data.fleet = [];
+        storeObj.data.playerTruck = false;
+        storeObj.data.flashlight = false;
+      } else if (typeof storeObj.data.money !== 'number') {
+        storeObj.data.money = startMoney;
       }
-      if (typeof st.save === 'function') st.save();
+
+      if (typeof storeObj.save === 'function') storeObj.save();
     }
 
     if (doCreateBtn) {
@@ -835,23 +978,53 @@
         }
 
         mp.hostRoom(code, name);
-        if (createdCodeBox) {
-          createdCodeBox.textContent = 'Código da sala: ' + code;
-          createdCodeBox.classList.remove('hidden');
-        }
+        lastGeneratedCode = code;
+
+        if (createdCodeEl) createdCodeEl.textContent = 'Código: ' + code;
+        if (lobbyBox) lobbyBox.classList.remove('hidden');
         if (enterGameBtn) enterGameBtn.classList.remove('hidden');
-        setFeedback('Sala "' + name + '" gerada com código ' + code + '.');
+        renderRoster();
+        setFeedback('Sala "' + name + '" gerada com sucesso.');
       });
+    }
+
+    if (copyCodeBtn) {
+      copyCodeBtn.addEventListener('click', async () => {
+        if (!lastGeneratedCode) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastGeneratedCode);
+            setFeedback('Código ' + lastGeneratedCode + ' copiado!');
+            return;
+          }
+        } catch (_) {}
+
+        const tmp = document.createElement('textarea');
+        tmp.value = lastGeneratedCode;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        document.body.removeChild(tmp);
+        setFeedback('Código ' + lastGeneratedCode + ' copiado!');
+      });
+    }
+
+    function launchGame(diff) {
+      const setupEl = document.getElementById('setup');
+      const hudEl = document.getElementById('hud');
+      if (window.TC && typeof window.TC.beginMultiplayer === 'function') {
+        window.TC.beginMultiplayer(diff);
+      } else if (window.TC && typeof window.TC.startGame === 'function') {
+        if (setupEl) setupEl.classList.add('hidden');
+        if (hudEl) hudEl.classList.remove('hidden');
+        window.TC.startGame(diff);
+      }
     }
 
     if (enterGameBtn) {
       enterGameBtn.addEventListener('click', () => {
         prepareWorldBeforeStart();
-        if (window.TC && typeof window.TC.beginMultiplayer === 'function') {
-          window.TC.beginMultiplayer(mpDiff);
-        } else {
-          showPanel(stepDifficulty);
-        }
+        launchGame(mpDiff);
       });
     }
 
@@ -870,9 +1043,7 @@
         mp.joinRoom(code);
         setFeedback('Conectando à sala ' + code.toUpperCase() + '...');
         setTimeout(() => {
-          if (window.TC && typeof window.TC.beginMultiplayer === 'function') {
-            window.TC.beginMultiplayer(mpDiff);
-          }
+          launchGame(mpDiff);
         }, 450);
       });
     }
