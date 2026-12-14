@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const TC = window.TC;
+  const TC = window.TC || (window.TC = {});
   const S = TC.store;
 
   const GAP = 190;        // distância entre caminhões (px, centro a centro)
@@ -101,7 +101,7 @@
     }
     record(t);
 
-    const fleet = S.convoyFleet();
+    const fleet = S && typeof S.convoyFleet === 'function' ? S.convoyFleet() : [];
     const count = Math.max(fleet.length, followers.length);
     for (let k = 0; k < count; k++) {
       if (k >= fleet.length) {
@@ -124,14 +124,29 @@
   // Descobre a cena do jogo assim que ela existir
   const startGame = TC.startGame;
   TC.startGame = function () {
-    startGame();
+    if (typeof startGame === 'function') {
+      startGame();
+    }
     const timer = setInterval(function () {
-      const game = Phaser.GAMES[Phaser.GAMES.length - 1];
-      const sc = game && game.scene && game.scene.getScene('World');
-      if (sc && sc.truck && sc.seg) {
-        clearInterval(timer);
-        scene = sc;
-        scene.events.on(Phaser.Scenes.Events.POST_UPDATE, tick);
+      try {
+        const games = (typeof Phaser !== 'undefined' && Array.isArray(Phaser.GAMES))
+          ? Phaser.GAMES
+          : null;
+        if (!games || games.length === 0) return;
+
+        const game = games[games.length - 1];
+        const sc = game && game.scene && typeof game.scene.getScene === 'function'
+          ? game.scene.getScene('World')
+          : null;
+        if (sc && sc.truck && sc.seg) {
+          clearInterval(timer);
+          scene = sc;
+          if (sc.events && typeof sc.events.on === 'function' && Phaser.Scenes && Phaser.Scenes.Events) {
+            sc.events.on(Phaser.Scenes.Events.POST_UPDATE, tick);
+          }
+        }
+      } catch (_err) {
+        // Aguarda até o Phaser e a cena estarem prontos sem interromper o ciclo
       }
     }, 100);
   };
