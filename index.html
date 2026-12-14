@@ -7,7 +7,7 @@
   <title>TRUCK CITY - Fase 4</title>
   <!-- ?v=8 evita que o GitHub Pages/navegador sirva arquivos antigos do cache -->
   <link rel="stylesheet" href="css/style.css?v=8" />
-  <link rel="stylesheet" href="css/extra.css?v=8" />
+  <link rel="stylesheet" href="css/extra.css?v=9" />
   <link rel="stylesheet" href="css/fleet.css?v=8" />
 </head>
 <body>
@@ -69,11 +69,12 @@
         <button class="big" id="btn-mp-join" type="button">Conectar</button>
       </div>
       <div id="mp-create" class="mp-view hidden">
-        <div class="room-code-row"><span>Código da sala</span><b id="mp-room-code-display">--</b><button class="btn" id="btn-mp-copy" type="button">Copiar</button></div>
+        <div class="room-code-row hidden" id="mp-room-code-row"><span>Código da sala</span><b id="mp-room-code-display"></b><button class="btn" id="btn-mp-copy" type="button">Copiar</button></div>
         <div class="mp-rule">
           <label><input type="radio" name="mp-rule" value="zero" checked /> Começar do Zero</label>
           <label><input type="radio" name="mp-rule" value="shared" /> Carreira Compartilhada</label>
         </div>
+        <label class="mp-shared-money"><input id="mp-shared-money" type="checkbox" /> Dinheiro Compartilhado</label>
         <div class="mp-difficulty" aria-label="Dificuldade">
           <button type="button" data-mp-diff="easy" class="mode-tab selected">Fácil</button>
           <button type="button" data-mp-diff="medium" class="mode-tab">Médio</button>
@@ -84,6 +85,7 @@
       <div id="mp-lobby" class="mp-lobby hidden">
         <h2>Sala <span id="mp-lobby-code"></span></h2>
         <div id="mp-player-list"></div>
+        <div class="room-code-row"><span>Código</span><b id="mp-lobby-code-copy"></b><button class="btn" id="btn-mp-lobby-copy" type="button">Copiar</button></div>
         <button class="big" id="btn-mp-start" type="button">Começar a partida</button>
         <span id="mp-lobby-state"></span>
       </div>
@@ -245,18 +247,18 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
-  <script src="js/controls.js?v=8"></script>
-  <script src="js/store.js?v=8"></script>
+  <script src="js/controls.js?v=9"></script>
+  <script src="js/store.js?v=9"></script>
   <script src="js/art.js?v=8"></script>
   <script src="js/art2.js?v=8"></script>
   <script src="js/traffic.js?v=8"></script>
   <script src="js/content.js?v=8"></script>
-  <script src="js/fleet.js?v=8"></script>
-  <script src="js/pc.js?v=8"></script>
+  <script src="js/fleet.js?v=9"></script>
+  <script src="js/pc.js?v=9"></script>
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-  <script src="js/game.js?v=8"></script>
+  <script src="js/game.js?v=9"></script>
   <!-- convoy.js precisa carregar DEPOIS do game.js (ele embrulha o TC.startGame) -->
   <script src="js/convoy.js?v=8"></script>
-  <script src="js/multiplayer.js?v=8"></script>
+  <script src="js/multiplayer.js?v=9"></script>
 </body>
     </html>

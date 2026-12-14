@@ -181,10 +181,8 @@
       d.fleet.forEach((t) => {
         const j = t.job;
         if (!j || now < j.endsAt) return;
-        d.money += j.reward;
-        d.earned += j.reward;
+        S.creditMoney(j.reward, 'Entrega automática: ' + j.title);
         d.deliveries += 1;
-        S.logTx('Entrega automática: ' + j.title, j.reward);
         d.history.unshift({ t: now, title: j.title + ' (' + t.name + ')', total: j.reward });
         if (d.history.length > 12) d.history.length = 12;
         TC.ui.flash(t.name + ' entregou: +' + S.fmt(j.reward), 3200);

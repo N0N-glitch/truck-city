@@ -332,6 +332,13 @@
     if (goods.length) {
       h += '<div class="fleet-sec">MATERIAIS DA OBRA ESPECIAL</div><div class="shop-grid">' + goods.map(matCard).join('') + '</div>';
     }
+    if (TC.multiplayer && TC.multiplayer.isActive() && !d.playerTruck) {
+      h += '<div class="fleet-sec">VEÍCULO PESSOAL</div><div class="gear-list"><div class="gear-card">' +
+        '<span class="tile tone-orange">' + ic('truck') + '</span><div class="info"><b>Caminhão pessoal</b>' +
+        '<span>Compre seu próprio caminhão para sair do escritório e dirigir pela sala.</span>' +
+        '<div class="gear-price">' + S.fmt(4000) + '</div></div>' +
+        '<button class="btn success" data-act="buy-player-truck"' + (d.money < 4000 ? ' disabled' : '') + '>Comprar</button></div></div>';
+    }
     return h;
   }
 
@@ -615,6 +622,7 @@
       case 'accept': run(S.acceptContract(b.dataset.id)); break;
       case 'cancel': run(S.cancelMission()); break;
       case 'buy-phone': run(S.buyPhone()); break;
+      case 'buy-player-truck': run(S.buyPlayerTruck()); break;
       case 'shop-buy': run(S.buyShopItem(b.dataset.id, Number(b.dataset.lots))); break;
       case 'buy-truck': run(S.buyTruck()); break;
       case 'convoy': run(S.setConvoy(Number(b.dataset.n))); break;
@@ -716,7 +724,6 @@
 
   function close() {
     if (!ui.open) return;
-    if (TC.multiplayer && TC.multiplayer.isActive()) TC.multiplayer.disconnect();
     ui.open = false;
     clearInterval(ui.clock);
     clearInterval(ui.tick);

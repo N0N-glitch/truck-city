@@ -13,6 +13,8 @@
     isHost: false,
     roomCode: '',
     rule: 'zero',
+    sharedMoney: false,
+    sharedBalance: 0,
     difficulty: 'easy',
     started: false,
     players: {},
@@ -43,6 +45,7 @@
       area: '',
       mapId: '',
       vehicle: 'foot',
+      spawnIndex: 0,
     }, extra || {});
   }
 
@@ -56,6 +59,7 @@
     $('#mp-join').classList.add('hidden');
     $('#mp-lobby').classList.remove('hidden');
     $('#mp-lobby-code').textContent = code;
+    $('#mp-lobby-code-copy').textContent = code;
     $('#btn-mp-start').classList.toggle('hidden', !state.isHost);
   }
 
@@ -81,6 +85,14 @@
   TC.multiplayer = {
     isColorOccupied: isColorOccupied,
     isActive: () => !!state.peer,
+    isHost: () => state.isHost,
+    isSharedMoney: () => !!(state.started && state.sharedMoney),
+    hasPersonalTruck: () => !state.started || !TC.store || !!TC.store.data.playerTruck,
+    getSpawnIndex: () => {
+      const p = state.peer && state.players[state.peer.id];
+      return p && Number.isInteger(p.spawnIndex) ? p.spawnIndex : 0;
+    },
+    changeMoney: changeMoney,
     disconnect: disconnect,
   };
 
@@ -98,10 +110,14 @@
       });
       if (state.peer) state.peer.destroy();
     } catch (_) {}
+    Object.keys(state.remote).forEach((id) => state.remote[id].avatar.destroy());
+    state.remote = {};
     state.peer = null;
     state.hostConn = null;
     state.isHost = false;
     state.started = false;
+    state.sharedMoney = false;
+    state.sharedBalance = 0;
     state.players = {};
     state.connections = {};
     if (TC.store && TC.store.endMultiplayer) TC.store.endMultiplayer();
@@ -132,17 +148,23 @@
           }
           joinedId = id;
           state.connections[id] = conn;
+          const usedSlots = Object.values(state.players).map((player) => player.spawnIndex);
+          const spawnIndex = [0, 1, 2].find((slot) => usedSlots.indexOf(slot) === -1);
           state.players[id] = localPlayer({
             peerId: id,
             playerName: data.playerName,
             companyName: data.companyName,
             characterColor: data.characterColor,
+            spawnIndex: spawnIndex,
           });
-          conn.send({ type: 'accepted', peerId: id, players: state.players, rule: state.rule });
+          conn.send({ type: 'accepted', peerId: id, players: state.players, rule: state.rule,
+            sharedMoney: state.sharedMoney, difficulty: state.difficulty });
           broadcastLobby();
         } else if (data.type === 'state' && joinedId) {
           if (state.players[joinedId]) state.players[joinedId] = Object.assign(state.players[joinedId], data.state);
           broadcastState();
+        } else if (data.type === 'money-change' && joinedId) {
+          changeMoney(data.delta, joinedId);
         } else if (data.type === 'leave' && joinedId) {
           removeGuest(joinedId);
         }
@@ -159,8 +181,17 @@
   function removeGuest(id) {
     delete state.players[id];
     delete state.connections[id];
+    if (state.remote[id]) state.remote[id].avatar.destroy();
     delete state.remote[id];
     broadcastLobby();
+  }
+
+  function handleHostDisconnect() {
+    state.sharedMoney = false;
+    Object.keys(state.remote).forEach((id) => state.remote[id].avatar.destroy());
+    state.remote = {};
+    const own = state.peer && state.players[state.peer.id];
+    state.players = own ? { [state.peer.id]: own } : {};
   }
 
   function createRoom() {
@@ -181,6 +212,7 @@
       state.players[id] = localPlayer({ peerId: id });
       $('#mp-lobby-code').textContent = code;
       $('#mp-room-code-display').textContent = code;
+      $('#mp-room-code-row').classList.remove('hidden');
       showLobby(code);
       renderLobby();
       setStatus('Sala criada. Compartilhe o código.');
@@ -221,6 +253,8 @@
         } else if (data.type === 'accepted') {
           state.players = data.players || {};
           state.rule = data.rule || 'zero';
+          state.sharedMoney = !!data.sharedMoney;
+          state.difficulty = data.difficulty || state.difficulty;
           showLobby(code);
           renderLobby();
           setStatus('Conectado à sala.');
@@ -233,14 +267,21 @@
         } else if (data.type === 'start') {
           state.rule = data.rule || 'zero';
           state.difficulty = data.difficulty || 'easy';
+          state.sharedMoney = !!data.sharedMoney && state.rule === 'zero';
+          state.sharedBalance = Number(data.balance) || 500;
           startSession();
+        } else if (data.type === 'money') {
+          state.sharedBalance = Math.max(0, Number(data.balance) || 0);
+          if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
+          if (TC.store) TC.store.touch();
         } else if (data.type === 'host-left') {
           setStatus('O host saiu da sala. O jogo não foi interrompido.');
+          handleHostDisconnect();
         }
       });
       conn.on('close', () => {
         setStatus('Desconectado do host.');
-        state.started = false;
+        handleHostDisconnect();
       });
       conn.on('error', (err) => setStatus('Não foi possível entrar: ' + (err.type || 'erro de conexão') + '.'));
     });
@@ -253,6 +294,36 @@
     Object.keys(state.connections).forEach((id) => {
       try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
     });
+  }
+
+  function broadcastMoney() {
+    const message = { type: 'money', balance: state.sharedBalance };
+    if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
+    Object.keys(state.connections).forEach((id) => {
+      try { if (state.connections[id].open) state.connections[id].send(message); } catch (_) {}
+    });
+  }
+
+  function changeMoney(delta, fromId) {
+    if (!state.sharedMoney || !Number.isFinite(delta) || Math.abs(delta) > 1000000) return false;
+    if (state.isHost) {
+      const next = state.sharedBalance + delta;
+      if (next < 0) {
+        broadcastMoney();
+        return false;
+      }
+      state.sharedBalance = next;
+      broadcastMoney();
+      if (TC.store) TC.store.touch();
+      return true;
+    }
+    if (!state.hostConn || !state.hostConn.open) return false;
+    if (delta < 0 && state.sharedBalance + delta < 0) return false;
+    state.sharedBalance += delta;
+    if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
+    state.hostConn.send({ type: 'money-change', delta: delta, from: fromId || state.peer.id });
+    if (TC.store) TC.store.touch();
+    return true;
   }
 
   function applyStateSnapshot(players) {
@@ -269,9 +340,10 @@
       ? { x: s.truck.cx, y: s.truck.cy, heading: s.truck.heading, speed: s.truck.speed }
       : { x: s.p.x, y: s.p.y, heading: s.p.rotation, speed: 0 };
     const patch = Object.assign(point, {
-      area: s.seg ? s.seg.id : '',
+    area: s.indoor ? 'office' : (s.seg ? s.seg.id : ''),
       mapId: s.seg ? s.seg.id : '',
       vehicle: s.state === 'driving' ? 'truck' : 'foot',
+    indoor: !!s.indoor,
     });
     Object.assign(me, patch);
     if (state.isHost) broadcastState();
@@ -279,7 +351,8 @@
   }
 
   function broadcastStart() {
-    const msg = { type: 'start', rule: state.rule, difficulty: state.difficulty };
+    const msg = { type: 'start', rule: state.rule, difficulty: state.difficulty,
+      sharedMoney: state.sharedMoney, balance: state.sharedBalance };
     Object.keys(state.connections).forEach((id) => {
       try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
     });
@@ -288,7 +361,11 @@
   function startSession() {
     if (state.started) return;
     state.started = true;
-    if (TC.store && TC.store.beginMultiplayer) TC.store.beginMultiplayer(state.rule);
+    if (TC.store && TC.store.beginMultiplayer) TC.store.beginMultiplayer(state.rule, state.isHost);
+    if (state.sharedMoney && TC.store && TC.store.data) {
+      state.sharedBalance = state.isHost ? TC.store.data.money : state.sharedBalance;
+      TC.store.data.money = state.sharedBalance;
+    }
     if (TC.beginMultiplayer) TC.beginMultiplayer(state.difficulty);
   }
 
@@ -296,6 +373,8 @@
     if (!state.isHost) return;
     state.rule = document.querySelector('input[name="mp-rule"]:checked')?.value || 'zero';
     state.difficulty = document.querySelector('[data-mp-diff].selected')?.dataset.mpDiff || 'easy';
+    state.sharedMoney = state.rule === 'zero' && $('#mp-shared-money').checked;
+    state.sharedBalance = state.sharedMoney ? 500 : 0;
     broadcastStart();
     startSession();
   }
@@ -318,7 +397,16 @@
           backgroundColor: 'rgba(8,12,30,.82)', padding: { left: 6, right: 6, top: 3, bottom: 3 },
         }).setOrigin(0.5);
         avatar.add([shadow, truck, person, label]);
-        r = state.remote[id] = { avatar, truck, person, label, tx: p.x || 0, ty: p.y || 0, th: p.heading || 0 };
+        avatar.setData('remotePlayer', true);
+        avatar.setSize(100, 90);
+        avatar.setInteractive(new Phaser.Geom.Rectangle(-50, -45, 100, 90), Phaser.Geom.Rectangle.Contains);
+        r = state.remote[id] = { avatar, truck, person, label, tx: p.x || 0, ty: p.y || 0, th: p.heading || 0,
+          labelUntil: 0, color: '', labelText: '' };
+        label.setVisible(false);
+        avatar.on('pointerdown', () => {
+          r.labelUntil = scene.time.now + 3000;
+          label.setVisible(true);
+        });
       }
       r.tx = p.x || r.tx;
       r.ty = p.y || r.ty;
@@ -326,26 +414,40 @@
     });
   }
 
-  function updateRemotePlayers() {
+  function updateRemotePlayers(time, delta) {
     if (!state.scene) return;
     const scene = state.scene;
+    const dt = Math.min(Math.max((delta || 16.67) / 1000, 0), 0.1);
+    const smoothing = 1 - Math.exp(-12 * dt);
     createRemotePlayers();
     Object.keys(state.remote).forEach((id) => {
       const r = state.remote[id];
       const p = state.players[id];
       if (!r) return;
       if (!p) { r.avatar.setVisible(false); return; }
-      r.avatar.x += (r.tx - r.avatar.x) * 0.22;
-      r.avatar.y += (r.ty - r.avatar.y) * 0.22;
+      r.avatar.x += (r.tx - r.avatar.x) * smoothing;
+      r.avatar.y += (r.ty - r.avatar.y) * smoothing;
       r.avatar.rotation = r.th;
-      const sameArea = p.area === (scene.seg ? scene.seg.id : '');
-      const visible = sameArea && !scene.indoor;
+      const area = scene.indoor ? 'office' : (scene.seg ? scene.seg.id : '');
+      const visible = p.area === area;
       r.avatar.setVisible(visible);
       r.truck.setVisible(p.vehicle === 'truck' && visible);
       r.person.setVisible(p.vehicle !== 'truck' && visible);
-      if (scene.sys.game.config.backgroundColor) r.person.setFillStyle(Phaser.Display.Color.HexStringToColor(p.characterColor).color);
-      r.truck.setFillStyle(Phaser.Display.Color.HexStringToColor(p.characterColor).color);
-      r.label.setText(p.playerName + '\n' + p.companyName);
+      if (r.color !== p.characterColor) {
+        r.color = p.characterColor;
+        const color = Phaser.Display.Color.HexStringToColor(p.characterColor).color;
+        r.person.setFillStyle(color);
+        r.truck.setFillStyle(color);
+      }
+      const labelText = p.playerName + '\n' + p.companyName;
+      if (r.labelText !== labelText) {
+        r.labelText = labelText;
+        r.label.setText(labelText);
+      }
+      if (r.labelUntil && scene.time.now >= r.labelUntil) {
+        r.labelUntil = 0;
+        r.label.setVisible(false);
+      }
     });
   }
 
@@ -357,9 +459,7 @@
         $('#mp-create').classList.toggle('hidden', btn.dataset.mpAction !== 'create');
         $('#mp-lobby').classList.add('hidden');
         setStatus('');
-        if (btn.dataset.mpAction === 'create') {
-          $('#mp-room-code-display').textContent = 'TRUCK-••••';
-        }
+        $('#mp-room-code-row').classList.add('hidden');
       });
     });
     document.querySelectorAll('[data-mp-diff]').forEach((btn) => {
@@ -370,6 +470,23 @@
     $('#btn-mp-host-start')?.addEventListener('click', () => {
       if (!state.peer) createRoom();
       else hostStart();
+    });
+    document.querySelectorAll('input[name="mp-rule"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        const shared = $('#mp-shared-money');
+        if (radio.checked && radio.value === 'shared') {
+          shared.checked = false;
+          shared.disabled = true;
+        } else if (radio.checked && radio.value === 'zero') {
+          shared.disabled = false;
+        }
+      });
+    });
+    $('#btn-mp-lobby-copy')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(state.roomCode);
+        setStatus('Código copiado.');
+      } catch (_) { setStatus('Código: ' + state.roomCode); }
     });
     $('#btn-mp-join')?.addEventListener('click', joinRoom);
     $('#btn-mp-start')?.addEventListener('click', hostStart);

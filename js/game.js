@@ -54,7 +54,7 @@
   };
   const TRUCK_RADIUS = Math.hypot(TRUCK.halfL, TRUCK.halfW);
 
-  const PLAYER = { radius: 11, speed: 150, enterDist: 70 };
+  const PLAYER = { radius: 11, speed: 210, enterDist: 70 };
 
   const DWELL_TIME = 2;   // segundos parado na zona para carregar/descarregar
   const ZONE_TOL = 10;    // tolerância (px) ao estacionar na zona
@@ -164,6 +164,7 @@
     for (let i = PORTALS.length - 1; i >= 0; i--) {
       if (PORTALS[i].seg.indexOf('farm_') === 0 || PORTALS[i].to.indexOf('farm_') === 0) PORTALS.splice(i, 1);
     }
+
     Object.keys(SEGMENTS).forEach((key) => {
       if (key.indexOf('farm_') === 0) delete SEGMENTS[key];
     });
@@ -225,7 +226,16 @@
 
   const ROOM = CFG.room;
   const ROOM_WALK = { x0: ROOM.x + 26, y0: ROOM.y + 100, x1: ROOM.x + ROOM.w - 26, y1: ROOM.y + ROOM.h - 26 };
-  const ROOM_SPAWN = { x: ROOM.x + 400, y: ROOM.y + 440 };
+  const ROOM_SPAWNS = [
+    { x: ROOM.x + 340, y: ROOM.y + 260 },
+    { x: ROOM.x + 400, y: ROOM.y + 260 },
+    { x: ROOM.x + 460, y: ROOM.y + 260 },
+  ];
+  const OFFICE_TRUCK_SPAWNS = [
+    { x: 1200, y: 930, heading: -Math.PI / 2 },
+    { x: 1350, y: 930, heading: -Math.PI / 2 },
+    { x: 1500, y: 930, heading: -Math.PI / 2 },
+  ];
   const ROOM_EXIT = { x: ROOM.x + 400, y: ROOM.y + 515, r: 64 };
   const ROOM_PC = { x: ROOM.x + 570, y: ROOM.y + 222, r: 76 };
 
@@ -305,8 +315,8 @@
 
     create() {
       this.seg = SEGMENTS.city;
-      this.state = 'driving';   // 'driving' | 'foot'
-      this.indoor = false;      // a pé dentro do escritório?
+      this.state = 'foot';      // 'driving' | 'foot'
+      this.indoor = true;       // a pé dentro do escritório?
       this.uiOpen = false;      // computador aberto?
       this.busy = false;        // fade de entrada/saída do prédio?
       this.teleporting = false; // fade de teleporte entre áreas?
@@ -365,14 +375,20 @@
 
       this.createTruck();
       this.createPlayer();
+      this.startAtOffice();
       this.createBeacon();
       this.createInput();
       this.refreshTruckLook();
 
       const cam = this.cameras.main;
       this.applyBounds();
-      cam.startFollow(this.truckView, true, 0.08, 0.08);
-      cam.centerOn(this.truckView.x, this.truckView.y);
+      if (this.indoor) {
+        cam.removeBounds();
+        cam.setBackgroundColor('#0d1117');
+      }
+      this.applyZoom();
+      cam.startFollow(this.p, true, 0.08, 0.08);
+      cam.centerOn(this.p.x, this.p.y);
 
       this.scale.on('resize', this.applyZoom, this);
       this.applyZoom();
@@ -380,7 +396,7 @@
       // Liga/desliga o botão contextual após cada frame renderizado
       this.events.on(Phaser.Scenes.Events.RENDER, this.positionAction, this);
 
-      TC.ui.setDriving(true);
+      TC.ui.setDriving(false);
       TC.ui.banner(this.seg.name, this.seg.sub);
     }
 
@@ -402,6 +418,28 @@
       } else {
         cam.setZoom(clamp(Math.min(w, h) / 620, 0.7, 1.2));
       }
+    }
+
+    startAtOffice() {
+      const slot = TC.multiplayer && TC.multiplayer.getSpawnIndex
+        ? clamp(TC.multiplayer.getSpawnIndex(), 0, ROOM_SPAWNS.length - 1)
+        : 0;
+      const roomSpawn = ROOM_SPAWNS[slot];
+      const truckSpawn = OFFICE_TRUCK_SPAWNS[slot];
+      this.p.setPosition(roomSpawn.x, roomSpawn.y).setVisible(true);
+      this.p.rotation = -Math.PI / 2;
+      this.truck.heading = truckSpawn.heading;
+      this.truck.speed = 0;
+      this.truck.steer = 0;
+      this.truck.cx = truckSpawn.x;
+      this.truck.cy = truckSpawn.y;
+      this.truck.rx = truckSpawn.x - Math.cos(truckSpawn.heading) * TRUCK.rearToCenter;
+      this.truck.ry = truckSpawn.y - Math.sin(truckSpawn.heading) * TRUCK.rearToCenter;
+      this.truckView.setPosition(truckSpawn.x, truckSpawn.y).setRotation(truckSpawn.heading);
+    }
+
+    hasPersonalTruck() {
+      return !TC.multiplayer || !TC.multiplayer.hasPersonalTruck || TC.multiplayer.hasPersonalTruck();
     }
 
     setSegment(seg) {
@@ -1165,6 +1203,7 @@
 
     // Atualiza pintura e carga visíveis conforme o estado salvo
     refreshTruckLook() {
+      this.truckView.setVisible(this.hasPersonalTruck());
       const col = STORE.data.paint;
       if (this.paintKey !== col) {
         this.paintKey = col;
@@ -1236,6 +1275,7 @@
       // Clique (PC) ou toque (celular) no mapa: andar até o ponto
       this.input.on('pointerdown', (pointer) => {
         if (this.state !== 'foot' || this.busy || this.uiOpen || this.teleporting) return;
+        if (this.input.hitTestPointer(pointer).some((obj) => obj.getData && obj.getData('remotePlayer'))) return;
         this.setTarget(pointer.worldX, pointer.worldY);
       });
     }
@@ -1285,7 +1325,7 @@
 
     /* ---------------- LOOP PRINCIPAL ---------------- */
     update(time, delta) {
-      const dt = Math.min(delta / 1000, 0.05);
+      const dt = Math.min(delta / 1000, 0.1);
       TC.ui.update(dt);
 
       if (this.portalCooldown > 0) this.portalCooldown -= dt;
@@ -1306,7 +1346,7 @@
         return;
       }
 
-      if (!this.uiOpen) this.updateTraffic(dt);
+      if (!this.uiOpen && !this.indoor) this.updateTraffic(dt);
 
       if (this.state === 'driving') {
         this.updateTruck(dt, inp, false);
@@ -1847,8 +1887,10 @@
 
       const cands = [];
       if (!this.indoor) {
-        const d = this.doorWorld();
-        cands.push({ id: 'truck-enter', label: 'Entrar no Caminhão', x: d.x, y: d.y, r: PLAYER.enterDist });
+        if (this.hasPersonalTruck()) {
+          const d = this.doorWorld();
+          cands.push({ id: 'truck-enter', label: 'Entrar no Caminhão', x: d.x, y: d.y, r: PLAYER.enterDist });
+        }
         if (this.seg.id === 'city') {
           cands.push({ id: 'office-enter', label: 'Entrar no Prédio', x: OFFICE_DOOR.x, y: OFFICE_DOOR.y, r: OFFICE_DOOR.r });
         }
@@ -1913,6 +1955,10 @@
     }
 
     tryEnter() {
+      if (!this.hasPersonalTruck()) {
+        TC.ui.flash('Compre seu caminhão pessoal na loja do escritório.');
+        return;
+      }
       this.state = 'driving';
       this.p.setVisible(false);
       this.clearTarget();
@@ -1928,7 +1974,10 @@
       cam.fadeOut(220, 0, 0, 0);
       this.time.delayedCall(240, () => {
         this.indoor = true;
-        this.p.setPosition(ROOM_SPAWN.x, ROOM_SPAWN.y);
+        const slot = TC.multiplayer && TC.multiplayer.getSpawnIndex
+          ? clamp(TC.multiplayer.getSpawnIndex(), 0, ROOM_SPAWNS.length - 1)
+          : 0;
+        this.p.setPosition(ROOM_SPAWNS[slot].x, ROOM_SPAWNS[slot].y);
         this.p.rotation = -Math.PI / 2; // entrou olhando para o fundo da sala
         cam.stopFollow();
         cam.removeBounds();
