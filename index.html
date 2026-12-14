@@ -8,6 +8,132 @@
 <link rel="stylesheet" href="css/extra.css" />
 <link rel="stylesheet" href="css/fleet.css" />
 <link rel="stylesheet" href="css/story.css" />
+<style>
+  /* Ajustes visuais do setup para ficar no padrão do jogo */
+  #setup .panel {
+    width: min(92vw, 440px);
+    box-sizing: border-box;
+    border-radius: 18px;
+    padding: 24px 22px;
+  }
+
+  #setup .panel h1 {
+    margin: 0 0 6px;
+    letter-spacing: 0.04em;
+  }
+
+  #setup .panel .question {
+    margin: 0 0 18px;
+    opacity: 0.85;
+  }
+
+  #step-profile input[type="text"] {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(10, 16, 24, 0.72);
+    color: #fff;
+    font-size: 15px;
+    outline: none;
+  }
+
+  #step-profile input[type="text"]:focus {
+    border-color: #f5b82e;
+  }
+
+  /* Remove caixa/borda cinza feia em volta das cores e deixa as bolinhas compactas */
+  #profile-colors {
+    border: none;
+    margin: 8px 0 16px;
+    padding: 4px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+  }
+
+  #profile-colors legend {
+    width: 100%;
+    text-align: center;
+    font-size: 13px;
+    opacity: 0.85;
+    margin-bottom: 8px;
+    padding: 0;
+  }
+
+  #profile-colors .color-choice {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    cursor: pointer;
+    transition: transform 0.14s ease, border-color 0.14s ease;
+  }
+
+  #profile-colors .color-choice.selected {
+    transform: scale(1.18);
+    border-color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(245, 184, 46, 0.75);
+  }
+
+  #mode-copy {
+    margin: 12px 0 6px;
+    font-size: 13px;
+    line-height: 1.45;
+    opacity: 0.9;
+  }
+
+  #mode-copy b {
+    display: block;
+    margin-bottom: 2px;
+    color: #ffd978;
+  }
+
+  .mp-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 12px 0 14px;
+    text-align: left;
+  }
+
+  .mp-box input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 11px 13px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(10, 16, 24, 0.72);
+    color: #fff;
+    font-size: 14px;
+    text-transform: uppercase;
+  }
+
+  .mp-code-box {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px dashed rgba(245, 184, 46, 0.65);
+    font-family: monospace;
+    font-size: 14px;
+    color: #ffd978;
+    text-align: center;
+    word-break: break-all;
+  }
+
+  .mp-status {
+    font-size: 13px;
+    opacity: 0.88;
+    min-height: 18px;
+  }
+</style>
 </head>
 <body>
 <div id="setup">
@@ -15,7 +141,7 @@
     <h1>TRUCK CITY</h1>
     <p class="question">Como você vai jogar?</p>
     <button class="big" type="button" data-device="pc">Computador</button>
-    <button class="big" type="button" data-device="mobile">Celular / Tablet</button>
+    <button class="big" type="button" data-device="mobile">Celular</button>
   </div>
 
   <div class="panel hidden" id="step-mobile">
@@ -28,7 +154,7 @@
 
   <div class="panel hidden" id="step-profile">
     <h1>PERFIL</h1>
-    <p class="question">Configure seu jogador e construtora</p>
+    <p class="question">Configure seu personagem e empresa</p>
     <input id="profile-player" type="text" maxlength="24" placeholder="Nome do jogador" />
     <input id="profile-company" type="text" maxlength="24" placeholder="Nome da transportadora" />
     <fieldset id="profile-colors"></fieldset>
@@ -39,16 +165,23 @@
   <div class="panel hidden" id="step-game-mode">
     <h1>MODO DE JOGO</h1>
     <p class="question">Escolha como quer jogar</p>
-    <button class="big selected" type="button" data-game-mode="adventure">Modo carreira solo</button>
+    <button class="big selected" type="button" data-game-mode="adventure">Modo aventura</button>
     <button class="big" type="button" data-game-mode="multiplayer">Multiplayer</button>
-    <p id="mode-copy"><b>Modo clássico solo</b><span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span></p>
-    <button class="big" type="button" id="btn-mode-continue">Avançar</button>
+    <p id="mode-copy"><b>Modo aventura</b><span>Jogue sua carreira no mapa e mantenha seu progresso salvo.</span></p>
     <button class="ghost" type="button" id="btn-mode-back">Voltar</button>
   </div>
 
   <div class="panel hidden" id="step-multiplayer">
     <h1>MULTIPLAYER</h1>
-    <p class="question">Sala multiplayer</p>
+    <p class="question">Crie uma sala ou entre por código</p>
+    <div class="mp-box">
+      <button class="big" type="button" id="btn-mp-create">Criar sala</button>
+      <div id="mp-room-code" class="mp-code-box hidden"></div>
+      <input id="mp-join-code" type="text" maxlength="16" placeholder="Código da sala" />
+      <button class="big" type="button" id="btn-mp-join">Entrar na sala</button>
+      <button class="big hidden" type="button" id="btn-mp-start">Iniciar partida</button>
+      <div id="mp-status" class="mp-status"></div>
+    </div>
     <button class="ghost" type="button" id="btn-mp-back">Voltar</button>
   </div>
 
@@ -206,5 +339,147 @@
 <script src="js/multiplayer.js"></script>
 <script src="js/pc.js"></script>
 <script src="js/game.js"></script>
+<script>
+  (function () {
+    const modeButtons = document.querySelectorAll('[data-game-mode]');
+    const modeCopy = document.getElementById('mode-copy');
+    const stepGameMode = document.getElementById('step-game-mode');
+    const stepMultiplayer = document.getElementById('step-multiplayer');
+    const stepDifficulty = document.getElementById('step-difficulty');
+    const btnCreate = document.getElementById('btn-mp-create');
+    const btnJoin = document.getElementById('btn-mp-join');
+    const btnStart = document.getElementById('btn-mp-start');
+    const inputCode = document.getElementById('mp-join-code');
+    const roomCodeBox = document.getElementById('mp-room-code');
+    const mpStatus = document.getElementById('mp-status');
+
+    function showPanel(target) {
+      [
+        document.getElementById('step-device'),
+        document.getElementById('step-mobile'),
+        document.getElementById('step-profile'),
+        stepGameMode,
+        stepMultiplayer,
+        stepDifficulty,
+      ].forEach((el) => {
+        if (el) el.classList.toggle('hidden', el !== target);
+      });
+    }
+
+    function setMpStatus(text) {
+      if (mpStatus) mpStatus.textContent = text || '';
+    }
+
+    function showRoomCode(code) {
+      if (!roomCodeBox) return;
+      if (code) {
+        roomCodeBox.textContent = 'Código da sala: ' + code;
+        roomCodeBox.classList.remove('hidden');
+      } else {
+        roomCodeBox.textContent = '';
+        roomCodeBox.classList.add('hidden');
+      }
+    }
+
+    // Seleciona modo e avança sem depender de botão extra
+    modeButtons.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopImmediatePropagation();
+        const mode = btn.dataset.gameMode;
+        modeButtons.forEach((b) => b.classList.toggle('selected', b === btn));
+
+        if (mode === 'multiplayer') {
+          if (modeCopy) {
+            modeCopy.innerHTML = '<b>Multiplayer</b><span>Crie uma sala ou entre por código para jogar com amigos.</span>';
+          }
+          setMpStatus('');
+          showRoomCode('');
+          showPanel(stepMultiplayer);
+        } else {
+          if (modeCopy) {
+            modeCopy.innerHTML = '<b>Modo aventura</b><span>Jogue sua carreira no mapa e mantenha seu progresso salvo.</span>';
+          }
+          showPanel(stepDifficulty);
+        }
+      }, true);
+    });
+
+    function callMpMethod(names, arg) {
+      const mp = window.TC && window.TC.multiplayer;
+      if (!mp) return null;
+      for (let i = 0; i < names.length; i++) {
+        if (typeof mp[names[i]] === 'function') {
+          return mp[names[i]](arg);
+        }
+      }
+      return null;
+    }
+
+    if (btnCreate) {
+      btnCreate.addEventListener('click', async () => {
+        setMpStatus('Criando sala...');
+        const res = await Promise.resolve(callMpMethod(['createRoom', 'hostRoom', 'create'], {
+          playerName: document.getElementById('profile-player')?.value || 'Jogador',
+          company: document.getElementById('profile-company')?.value || 'Transportes Aurora',
+        }));
+
+        const code = (typeof res === 'string' && res)
+          || res?.code
+          || res?.roomCode
+          || window.TC?.multiplayer?.roomCode
+          || window.TC?.multiplayer?.code
+          || '';
+
+        if (code) {
+          showRoomCode(code);
+          if (inputCode) inputCode.value = code;
+          if (btnStart) btnStart.classList.remove('hidden');
+          setMpStatus('Sala criada! Compartilhe o código ou clique em Iniciar partida.');
+        } else if (res && res.ok === false) {
+          setMpStatus(res.msg || 'Não foi possível criar a sala.');
+        } else if (window.TC && window.TC.multiplayer) {
+          setMpStatus('Solicitação enviada ao módulo multiplayer.');
+        } else {
+          setMpStatus('Módulo multiplayer não encontrado em js/multiplayer.js.');
+        }
+      });
+    }
+
+    if (btnJoin) {
+      btnJoin.addEventListener('click', async () => {
+        const code = (inputCode?.value || '').trim().toUpperCase();
+        if (!code) {
+          setMpStatus('Digite o código da sala para entrar.');
+          return;
+        }
+        setMpStatus('Entrando na sala ' + code + '...');
+        const res = await Promise.resolve(callMpMethod(['joinRoom', 'connectRoom', 'join'], {
+          code,
+          roomCode: code,
+          playerName: document.getElementById('profile-player')?.value || 'Jogador',
+        }));
+
+        if (res && res.ok === false) {
+          setMpStatus(res.msg || 'Sala não encontrada ou código inválido.');
+        } else if (window.TC && window.TC.multiplayer) {
+          showRoomCode(code);
+          setMpStatus('Conectado à sala ' + code + '. Aguardando início...');
+        } else {
+          setMpStatus('Módulo multiplayer não encontrado em js/multiplayer.js.');
+        }
+      });
+    }
+
+    if (btnStart) {
+      btnStart.addEventListener('click', () => {
+        if (window.TC && typeof window.TC.beginMultiplayer === 'function') {
+          window.TC.beginMultiplayer('easy');
+        } else {
+          showPanel(stepDifficulty);
+        }
+      });
+    }
+  })();
+</script>
 </body>
 </html>
