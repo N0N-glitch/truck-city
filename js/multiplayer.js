@@ -3,519 +3,1077 @@
 
   const TC = window.TC;
   const $ = (s) => document.querySelector(s);
-  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[c]);
+  const esc = (v) => String(v || '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  const ROOM_SAVES_KEY = 'truck_city_mp_room_saves_v1';
+  const ROOM_ID_KEY = 'truck_city_mp_room_id_v1';
+  const ROOM_NAME_KEY = 'truck_city_mp_room_name_v1';
 
   const state = {
+    open: false,
+    mode: 'idle', // 'idle' | 'hosting' | 'joining' | 'connected'
     peer: null,
     hostConn: null,
-    isHost: false,
-    roomCode: '',
-    rule: 'zero',
-    sharedMoney: false,
-    sharedBalance: 0,
-    difficulty: 'easy',
-    started: false,
-    players: {},
-    remote: {},
-    connections: {},
-    scene: null,
+    clients: new Map(), // peerId -> { conn, player, lastSeen }
+    roomId: '',
+    roomName: 'Sala Trucker City',
+    roomCompany: '',
+    sharedTruck: false,
+    sharedMissions: false,
+    localId: 'local-' + Math.random().toString(36).slice(2, 8),
+    spawnIndex: 0,
+    remotePlayers: new Map(), // id -> { sprite, label, data, lastUpdate }
+    truckState: {
+      driverId: null,
+      driverName: '',
+      seg: 'city',
+      cx: 700,
+      cy: 1000,
+      rx: 655,
+      ry: 1000,
+      heading: 0,
+      speed: 0,
+      steer: 0,
+      brakeLights: false,
+      paint: '#e04836',
+      condition: 100,
+    },
+    pendingLoadRoomId: '',
+    statusMsg: '',
   };
 
-  function profile() {
-    const d = TC.store && TC.store.data;
+  function getScene() {
+    const g = TC.game;
+    if (!g || !g.scene) return null;
+    if (typeof g.scene.getScene === 'function') {
+      const s = g.scene.getScene('World');
+      if (s) return s;
+    }
+    if (Array.isArray(g.scene.scenes) && g.scene.scenes.length) {
+      return g.scene.scenes[0];
+    }
+    return null;
+  }
+
+  function getLocalPlayerName() {
+    const s = TC.store && TC.store.data;
+    return (s && s.playerName && s.playerName.trim()) || 'Motorista';
+  }
+
+  function getLocalCompanyName() {
+    const s = TC.store && TC.store.data;
+    return (s && s.company && s.company.trim()) || 'Minha Transportadora';
+  }
+
+  function getLocalColor() {
+    const s = TC.store && TC.store.data;
+    return (s && s.characterColor) || '#2d7ff9';
+  }
+
+  function readRoomSaves() {
+    try {
+      const raw = localStorage.getItem(ROOM_SAVES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeRoomSaves(list) {
+    try {
+      localStorage.setItem(ROOM_SAVES_KEY, JSON.stringify(list.slice(0, 12)));
+    } catch (_) {}
+  }
+
+  function buildRoomSnapshot() {
+    const storeData = TC.store && TC.store.data ? JSON.parse(JSON.stringify(TC.store.data)) : null;
+    const sc = getScene();
+    const truck = sc && sc.truck ? {
+      seg: sc.truck.seg || state.truckState.seg || 'city',
+      cx: sc.truck.cx,
+      cy: sc.truck.cy,
+      rx: sc.truck.rx,
+      ry: sc.truck.ry,
+      heading: sc.truck.heading,
+      speed: 0,
+      steer: 0,
+      brakeLights: false,
+      paint: storeData && storeData.paint ? storeData.paint : state.truckState.paint,
+      condition: storeData && typeof storeData.condition === 'number' ? storeData.condition : state.truckState.condition,
+    } : Object.assign({}, state.truckState, { driverId: null, driverName: '' });
+
     return {
-      playerName: d && d.playerName ? d.playerName : 'Jogador',
-      companyName: d && d.company ? d.company : 'Transportes Aurora',
-      characterColor: d && d.characterColor ? d.characterColor : '#2d7ff9',
+      roomId: state.roomId,
+      roomName: state.roomName,
+      roomCompany: state.roomCompany || getLocalCompanyName(),
+      sharedTruck: state.sharedTruck,
+      sharedMissions: state.sharedMissions,
+      savedAt: Date.now(),
+      storeData,
+      truck,
     };
   }
 
-  function localPlayer(extra) {
-    return Object.assign({
-      peerId: state.peer ? state.peer.id : 'local',
-      playerName: profile().playerName,
-      companyName: profile().companyName,
-      characterColor: profile().characterColor,
-      x: 0,
-      y: 0,
-      heading: 0,
-      speed: 0,
-      area: '',
-      mapId: '',
-      vehicle: 'foot',
-      spawnIndex: 0,
-    }, extra || {});
+  function applyRoomSnapshot(snap) {
+    if (!snap) return;
+    if (snap.roomName) {
+      state.roomName = snap.roomName;
+      try { localStorage.setItem(ROOM_NAME_KEY, snap.roomName); } catch (_) {}
+    }
+    if (snap.roomCompany) {
+      state.roomCompany = snap.roomCompany;
+    }
+    if (typeof snap.sharedTruck === 'boolean') {
+      state.sharedTruck = snap.sharedTruck;
+    }
+    if (typeof snap.sharedMissions === 'boolean') {
+      state.sharedMissions = snap.sharedMissions;
+    }
+    if (snap.storeData && TC.store) {
+      TC.store.data = Object.assign({}, TC.store.data, snap.storeData);
+      if (TC.store.data.mission && typeof TC.store.data.mission.timeLeft !== 'number') {
+        const c = TC.store.contract && TC.store.contract(TC.store.data.mission.id);
+        TC.store.data.mission.timeLeft = c ? c.time : 180;
+      }
+      TC.store.save();
+    }
+    if (snap.truck) {
+      state.truckState = Object.assign({}, state.truckState, snap.truck, {
+        driverId: null,
+        driverName: '',
+      });
+      const sc = getScene();
+      if (sc && typeof sc.applySharedTruckSnapshot === 'function') {
+        sc.applySharedTruckSnapshot(state.truckState);
+        if (typeof sc.refreshTruckLook === 'function') sc.refreshTruckLook();
+      }
+    }
+    if (state.mode === 'hosting') {
+      broadcast({
+        type: 'room-sync',
+        roomName: state.roomName,
+        roomCompany: state.roomCompany,
+        sharedTruck: state.sharedTruck,
+        sharedMissions: state.sharedMissions,
+        storeData: TC.store && TC.store.data ? TC.store.data : null,
+        truck: state.truckState,
+      });
+    }
+    updateHudBadge();
   }
 
-  function setStatus(message) {
-    const el = $('#mp-status');
-    if (el) el.textContent = message || '';
+  function saveRoomProgress() {
+    if (state.mode !== 'hosting') {
+      return { ok: false, msg: 'Apenas o host pode salvar o progresso da sala.' };
+    }
+    const snap = buildRoomSnapshot();
+    const list = readRoomSaves().filter((item) => item.roomId !== snap.roomId);
+    list.unshift(snap);
+    writeRoomSaves(list);
+    state.statusMsg = 'Progresso da sala salvo (' + new Date(snap.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ').';
+    renderModal();
+    return { ok: true, msg: state.statusMsg };
   }
 
-  function showLobby(code) {
-    $('#mp-create').classList.add('hidden');
-    $('#mp-join').classList.add('hidden');
-    $('#mp-lobby').classList.remove('hidden');
-    $('#mp-lobby-code').textContent = code;
-    $('#mp-lobby-code-copy').textContent = code;
-    $('#btn-mp-start').classList.toggle('hidden', !state.isHost);
+  function loadRoomProgressById(roomId) {
+    const found = readRoomSaves().find((item) => item.roomId === roomId);
+    if (!found) {
+      state.statusMsg = 'Save da sala não encontrado.';
+      renderModal();
+      return;
+    }
+    state.pendingLoadRoomId = found.roomId;
+    if (state.mode === 'hosting') {
+      state.roomId = found.roomId;
+      applyRoomSnapshot(found);
+      state.statusMsg = 'Progresso da sala "' + found.roomName + '" carregado!';
+    } else {
+      state.roomId = found.roomId;
+      applyRoomSnapshot(found);
+      state.statusMsg = 'Progresso selecionado. Clique em "Criar Sala" para abrir com este save.';
+    }
+    renderModal();
   }
 
-  function renderLobby() {
-    const list = $('#mp-player-list');
-    if (!list) return;
-    const players = Object.values(state.players);
-    list.innerHTML = players.map((p) =>
-      '<div class="mp-player"><i style="background:' + esc(p.characterColor) + '"></i>' +
-      '<b>' + esc(p.playerName) + '</b><span>' + esc(p.companyName) + '</span></div>'
-    ).join('');
-    const count = players.length;
-    $('#mp-lobby-state').textContent = count + '/3 jogadores conectados';
+  function deleteRoomSave(roomId) {
+    const filtered = readRoomSaves().filter((item) => item.roomId !== roomId);
+    writeRoomSaves(filtered);
+    if (state.pendingLoadRoomId === roomId) state.pendingLoadRoomId = '';
+    renderModal();
   }
 
-  function isColorOccupied(color, exceptId) {
-    if (exceptId === undefined && state.peer) exceptId = state.peer.id;
-    return Object.keys(state.players).some((id) =>
-      id !== exceptId && state.players[id].characterColor === color
-    );
+  function getLocalStatePayload() {
+    const sc = getScene();
+    if (!sc || !sc.p) {
+      return {
+        id: state.localId,
+        name: getLocalPlayerName(),
+        color: getLocalColor(),
+        seg: 'city',
+        indoor: true,
+        driving: false,
+        x: 400,
+        y: 260,
+        rotation: -Math.PI / 2,
+      };
+    }
+    const segId = sc.seg ? sc.seg.id : 'city';
+    const isDriving = sc.state === 'driving';
+    const x = isDriving && sc.truck ? sc.truck.cx : sc.p.x;
+    const y = isDriving && sc.truck ? sc.truck.cy : sc.p.y;
+    const rotation = isDriving && sc.truck ? sc.truck.heading : sc.p.rotation;
+    return {
+      id: state.localId,
+      name: getLocalPlayerName(),
+      color: getLocalColor(),
+      seg: segId,
+      indoor: !!sc.indoor,
+      driving: isDriving,
+      x,
+      y,
+      rotation,
+    };
   }
 
-  TC.multiplayer = {
-    isColorOccupied: isColorOccupied,
-    isActive: () => !!state.peer,
-    isHost: () => state.isHost,
-    isSharedMoney: () => !!(state.started && state.sharedMoney),
-    hasPersonalTruck: () => !state.started || !TC.store || !!TC.store.data.playerTruck,
-    getSpawnIndex: () => {
-      const p = state.peer && state.players[state.peer.id];
-      return p && Number.isInteger(p.spawnIndex) ? p.spawnIndex : 0;
-    },
-    changeMoney: changeMoney,
-    disconnect: disconnect,
-  };
+  function broadcast(msg, excludeId) {
+    state.clients.forEach((client, id) => {
+      if (id === excludeId) return;
+      if (client.conn && client.conn.open) {
+        try { client.conn.send(msg); } catch (_) {}
+      }
+    });
+  }
 
-  function disconnect() {
-    try {
-      if (state.isHost) {
-        const msg = { type: 'host-left' };
-        Object.keys(state.connections).forEach((id) => {
-          try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
+  function sendToHost(msg) {
+    if (state.hostConn && state.hostConn.open) {
+      try { state.hostConn.send(msg); } catch (_) {}
+    }
+  }
+
+  function updateHudBadge() {
+    const badge = $('#b-mp-status');
+    const val = $('#mp-status-val');
+    const lbl = $('#mp-conn-label');
+    if (!badge || !val) return;
+
+    if (state.mode === 'hosting') {
+      const count = state.clients.size + 1;
+      badge.style.display = '';
+      val.textContent = 'Host · ' + count + (count === 1 ? ' jogador' : ' jogadores');
+      if (lbl) lbl.textContent = 'Host · Sala ' + state.roomId;
+    } else if (state.mode === 'connected') {
+      const count = state.remotePlayers.size + 1;
+      badge.style.display = '';
+      val.textContent = 'Conectado · ' + count + (count === 1 ? ' jogador' : ' jogadores');
+      if (lbl) lbl.textContent = 'Conectado · ' + (state.roomName || state.roomId);
+    } else if (state.mode === 'joining') {
+      badge.style.display = '';
+      val.textContent = 'Conectando...';
+      if (lbl) lbl.textContent = 'Conectando...';
+    } else {
+      badge.style.display = 'none';
+      if (lbl) lbl.textContent = 'Offline';
+    }
+  }
+
+  function destroyRemotePlayer(id) {
+    const rp = state.remotePlayers.get(id);
+    if (!rp) return;
+    if (rp.sprite) {
+      try { rp.sprite.destroy(); } catch (_) {}
+    }
+    if (rp.label) {
+      try { rp.label.destroy(); } catch (_) {}
+    }
+    state.remotePlayers.delete(id);
+  }
+
+  function clearRemotePlayers() {
+    Array.from(state.remotePlayers.keys()).forEach(destroyRemotePlayer);
+  }
+
+  function ensureRemoteVisual(sc, id, pData) {
+    let rp = state.remotePlayers.get(id);
+    if (!rp) {
+      const body = sc.add.circle(0, 0, 11, Phaser.Display.Color.HexStringToColor(pData.color || '#2d7ff9').color)
+        .setStrokeStyle(2, 0xffffff);
+      const nose = sc.add.rectangle(9, 0, 8, 4, 0xffffff);
+      const container = sc.add.container(pData.x || 0, pData.y || 0, [body, nose]).setDepth(19);
+      container.setSize(28, 28);
+      container.setInteractive({ useHandCursor: true });
+      container.setData('remotePlayer', id);
+      container.on('pointerdown', (pointer) => {
+        if (pointer.event) pointer.event.stopPropagation();
+        if (TC.ui && TC.ui.flash) {
+          TC.ui.flash((pData.name || 'Jogador') + (pData.driving ? ' (dirigindo)' : pData.indoor ? ' (no escritório)' : ''), 2000);
+        }
+      });
+
+      const label = sc.add.text(pData.x || 0, (pData.y || 0) - 20, pData.name || 'Jogador', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        backgroundColor: 'rgba(15,23,42,0.78)',
+        padding: { x: 6, y: 2 },
+      }).setOrigin(0.5).setDepth(21);
+
+      rp = { sprite: container, body, label, data: pData, lastUpdate: Date.now() };
+      state.remotePlayers.set(id, rp);
+    } else {
+      rp.data = Object.assign({}, rp.data, pData);
+      rp.lastUpdate = Date.now();
+      if (rp.body && pData.color) {
+        rp.body.setFillStyle(Phaser.Display.Color.HexStringToColor(pData.color).color);
+      }
+      if (rp.label && pData.name && rp.label.text !== pData.name) {
+        rp.label.setText(pData.name);
+      }
+    }
+    return rp;
+  }
+
+  function upsertRemotePlayer(pData) {
+    if (!pData || !pData.id || pData.id === state.localId) return;
+    const sc = getScene();
+    if (!sc || !sc.add) {
+      state.remotePlayers.set(pData.id, {
+        sprite: null,
+        label: null,
+        data: pData,
+        lastUpdate: Date.now(),
+      });
+      return;
+    }
+    ensureRemoteVisual(sc, pData.id, pData);
+  }
+
+  function updateRemotePlayers() {
+    const sc = getScene();
+    if (!sc || !sc.seg) return;
+    const localSeg = sc.seg.id;
+    const localIndoor = !!sc.indoor;
+
+    state.remotePlayers.forEach((rp, id) => {
+      const p = rp.data;
+      if (!p) return;
+      if (!rp.sprite && sc.add) {
+        ensureRemoteVisual(sc, id, p);
+      }
+      const sameSpace = (!!p.indoor === localIndoor) && (localIndoor || p.seg === localSeg);
+      const showFoot = sameSpace && !p.driving;
+      if (rp.sprite) {
+        rp.sprite.setVisible(showFoot);
+        if (showFoot) {
+          rp.sprite.setPosition(p.x, p.y);
+          rp.sprite.setRotation(p.rotation || 0);
+        }
+      }
+      if (rp.label) {
+        rp.label.setVisible(showFoot);
+        if (showFoot) {
+          rp.label.setPosition(p.x, p.y - 22);
+        }
+      }
+    });
+  }
+
+  function handleIncomingMessage(fromPeerId, msg) {
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'player-state' && msg.player) {
+      const p = Object.assign({}, msg.player);
+      if (state.mode === 'hosting') {
+        const client = state.clients.get(fromPeerId);
+        if (client) {
+          client.lastSeen = Date.now();
+          if (!p.id) p.id = fromPeerId;
+          client.player = p;
+        }
+        upsertRemotePlayer(p);
+        broadcast({ type: 'player-state', player: p }, fromPeerId);
+      } else {
+        upsertRemotePlayer(p);
+      }
+      return;
+    }
+
+    if (msg.type === 'room-sync') {
+      if (msg.roomName) state.roomName = msg.roomName;
+      if (msg.roomCompany) state.roomCompany = msg.roomCompany;
+      if (typeof msg.sharedTruck === 'boolean') state.sharedTruck = msg.sharedTruck;
+      if (typeof msg.sharedMissions === 'boolean') state.sharedMissions = msg.sharedMissions;
+
+      if (Array.isArray(msg.players)) {
+        const activeIds = new Set(msg.players.map((x) => x.id));
+        Array.from(state.remotePlayers.keys()).forEach((existingId) => {
+          if (!activeIds.has(existingId) && existingId !== state.localId) {
+            destroyRemotePlayer(existingId);
+          }
+        });
+        msg.players.forEach((p) => {
+          if (p && p.id && p.id !== state.localId) upsertRemotePlayer(p);
         });
       }
-      if (state.hostConn) state.hostConn.close();
-      Object.keys(state.connections).forEach((id) => {
-        try { state.connections[id].close(); } catch (_) {}
-      });
-      if (state.peer) state.peer.destroy();
-    } catch (_) {}
-    Object.keys(state.remote).forEach((id) => state.remote[id].avatar.destroy());
-    state.remote = {};
-    state.peer = null;
-    state.hostConn = null;
-    state.isHost = false;
-    state.started = false;
-    state.sharedMoney = false;
-    state.sharedBalance = 0;
-    state.players = {};
-    state.connections = {};
-    if (TC.store && TC.store.endMultiplayer) TC.store.endMultiplayer();
-  }
 
-  function broadcastLobby() {
-    const msg = { type: 'lobby', players: state.players, rule: state.rule };
-    Object.keys(state.connections).forEach((id) => {
-      try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
-    });
-    renderLobby();
-  }
-
-  function setupHostConnection(conn) {
-    let joinedId = null;
-    conn.on('open', () => {
-      conn.on('data', (data) => {
-        if (!data || typeof data !== 'object') return;
-        if (data.type === 'join') {
-          const id = data.peerId;
-          if (Object.keys(state.players).length >= 3) {
-            conn.send({ type: 'rejected', reason: 'full' });
-            return;
-          }
-          if (isColorOccupied(data.characterColor)) {
-            conn.send({ type: 'rejected', reason: 'color' });
-            return;
-          }
-          joinedId = id;
-          state.connections[id] = conn;
-          const usedSlots = Object.values(state.players).map((player) => player.spawnIndex);
-          const spawnIndex = [0, 1, 2].find((slot) => usedSlots.indexOf(slot) === -1);
-          state.players[id] = localPlayer({
-            peerId: id,
-            playerName: data.playerName,
-            companyName: data.companyName,
-            characterColor: data.characterColor,
-            spawnIndex: spawnIndex,
-          });
-          conn.send({ type: 'accepted', peerId: id, players: state.players, rule: state.rule,
-            sharedMoney: state.sharedMoney, difficulty: state.difficulty });
-          broadcastLobby();
-        } else if (data.type === 'state' && joinedId) {
-          if (state.players[joinedId]) state.players[joinedId] = Object.assign(state.players[joinedId], data.state);
-          broadcastState();
-        } else if (data.type === 'money-change' && joinedId) {
-          changeMoney(data.delta, joinedId);
-        } else if (data.type === 'leave' && joinedId) {
-          removeGuest(joinedId);
+      if (msg.truck) {
+        state.truckState = Object.assign({}, state.truckState, msg.truck);
+        const sc = getScene();
+        if (sc && typeof sc.applySharedTruckSnapshot === 'function') {
+          sc.applySharedTruckSnapshot(state.truckState);
         }
-      });
-      conn.on('close', () => {
-        if (joinedId) removeGuest(joinedId);
-      });
-      conn.on('error', () => {
-        if (joinedId) removeGuest(joinedId);
-      });
-    });
-  }
-
-  function removeGuest(id) {
-    delete state.players[id];
-    delete state.connections[id];
-    if (state.remote[id]) state.remote[id].avatar.destroy();
-    delete state.remote[id];
-    broadcastLobby();
-  }
-
-  function handleHostDisconnect() {
-    state.sharedMoney = false;
-    Object.keys(state.remote).forEach((id) => state.remote[id].avatar.destroy());
-    state.remote = {};
-    const own = state.peer && state.players[state.peer.id];
-    state.players = own ? { [state.peer.id]: own } : {};
-  }
-
-  function createRoom() {
-    if (!window.Peer) {
-      setStatus('PeerJS indisponível. Verifique a conexão com a internet.');
-      return;
-    }
-    const code = 'TRUCK-' + String(Math.floor(1000 + Math.random() * 9000));
-    const peerId = 'truck-city-v1-' + code;
-    state.roomCode = code;
-    state.isHost = true;
-    state.rule = document.querySelector('input[name="mp-rule"]:checked')?.value || 'zero';
-    state.difficulty = document.querySelector('[data-mp-diff].selected')?.dataset.mpDiff || 'easy';
-    setStatus('Criando sala...');
-    state.peer = new Peer(peerId);
-    state.peer.on('open', (id) => {
-      state.players = {};
-      state.players[id] = localPlayer({ peerId: id });
-      $('#mp-lobby-code').textContent = code;
-      $('#mp-room-code-display').textContent = code;
-      $('#mp-room-code-row').classList.remove('hidden');
-      showLobby(code);
-      renderLobby();
-      setStatus('Sala criada. Compartilhe o código.');
-      state.peer.on('connection', setupHostConnection);
-    });
-    state.peer.on('error', (err) => {
-      setStatus('Não foi possível criar a sala: ' + (err.type || 'erro de conexão') + '.');
-    });
-  }
-
-  function joinRoom() {
-    if (!window.Peer) {
-      setStatus('PeerJS indisponível. Verifique a conexão com a internet.');
-      return;
-    }
-    const code = ($('#mp-room-code').value || '').trim().toUpperCase();
-    if (!/^TRUCK-\d{4}$/.test(code)) {
-      setStatus('Use um código no formato TRUCK-1234.');
-      return;
-    }
-    state.roomCode = code;
-    state.isHost = false;
-    setStatus('Conectando à sala...');
-    state.peer = new Peer();
-    state.peer.on('open', () => {
-      const conn = state.peer.connect('truck-city-v1-' + code, { reliable: true });
-      state.hostConn = conn;
-      conn.on('open', () => {
-        conn.send({ type: 'join', peerId: state.peer.id, playerName: profile().playerName,
-          companyName: profile().companyName, characterColor: profile().characterColor });
-      });
-      conn.on('data', (data) => {
-        if (!data || typeof data !== 'object') return;
-        if (data.type === 'rejected') {
-          setStatus(data.reason === 'full'
-            ? 'Sala cheia: máximo de 3 jogadores.'
-            : 'Cor ocupada. Escolha outra cor do personagem antes de entrar.');
-        } else if (data.type === 'accepted') {
-          state.players = data.players || {};
-          state.rule = data.rule || 'zero';
-          state.sharedMoney = !!data.sharedMoney;
-          state.difficulty = data.difficulty || state.difficulty;
-          showLobby(code);
-          renderLobby();
-          setStatus('Conectado à sala.');
-        } else if (data.type === 'lobby') {
-          state.players = data.players || {};
-          state.rule = data.rule || state.rule;
-          renderLobby();
-        } else if (data.type === 'state') {
-          applyStateSnapshot(data.players || {});
-        } else if (data.type === 'start') {
-          state.rule = data.rule || 'zero';
-          state.difficulty = data.difficulty || 'easy';
-          state.sharedMoney = !!data.sharedMoney && state.rule === 'zero';
-          state.sharedBalance = Number(data.balance) || 500;
-          startSession();
-        } else if (data.type === 'money') {
-          state.sharedBalance = Math.max(0, Number(data.balance) || 0);
-          if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
-          if (TC.store) TC.store.touch();
-        } else if (data.type === 'host-left') {
-          setStatus('O host saiu da sala. O jogo não foi interrompido.');
-          handleHostDisconnect();
-        }
-      });
-      conn.on('close', () => {
-        setStatus('Desconectado do host.');
-        handleHostDisconnect();
-      });
-      conn.on('error', (err) => setStatus('Não foi possível entrar: ' + (err.type || 'erro de conexão') + '.'));
-    });
-    state.peer.on('error', (err) => setStatus('Não foi possível conectar: ' + (err.type || 'erro de rede') + '.'));
-  }
-
-  function broadcastState() {
-    if (!state.isHost) return;
-    const msg = { type: 'state', players: state.players };
-    Object.keys(state.connections).forEach((id) => {
-      try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
-    });
-  }
-
-  function broadcastMoney() {
-    const message = { type: 'money', balance: state.sharedBalance };
-    if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
-    Object.keys(state.connections).forEach((id) => {
-      try { if (state.connections[id].open) state.connections[id].send(message); } catch (_) {}
-    });
-  }
-
-  function changeMoney(delta, fromId) {
-    if (!state.sharedMoney || !Number.isFinite(delta) || Math.abs(delta) > 1000000) return false;
-    if (state.isHost) {
-      const next = state.sharedBalance + delta;
-      if (next < 0) {
-        broadcastMoney();
-        return false;
       }
-      state.sharedBalance = next;
-      broadcastMoney();
-      if (TC.store) TC.store.touch();
-      return true;
+
+      if (state.sharedMissions && msg.storeData && TC.store) {
+        TC.store.data = Object.assign({}, TC.store.data, {
+          mission: msg.storeData.mission || null,
+          money: typeof msg.storeData.money === 'number' ? msg.storeData.money : TC.store.data.money,
+          deliveries: typeof msg.storeData.deliveries === 'number' ? msg.storeData.deliveries : TC.store.data.deliveries,
+          earned: typeof msg.storeData.earned === 'number' ? msg.storeData.earned : TC.store.data.earned,
+          history: Array.isArray(msg.storeData.history) ? msg.storeData.history : TC.store.data.history,
+        });
+        TC.store.save();
+      }
+      updateHudBadge();
+      if (state.open) renderModal();
+      return;
     }
-    if (!state.hostConn || !state.hostConn.open) return false;
-    if (delta < 0 && state.sharedBalance + delta < 0) return false;
-    state.sharedBalance += delta;
-    if (TC.store && TC.store.data) TC.store.data.money = state.sharedBalance;
-    state.hostConn.send({ type: 'money-change', delta: delta, from: fromId || state.peer.id });
-    if (TC.store) TC.store.touch();
+
+    if (msg.type === 'truck-claim') {
+      if (!state.sharedTruck) return;
+      const actorId = msg.actorId || fromPeerId;
+      const actorName = msg.actorName || 'Jogador';
+      if (state.mode === 'hosting') {
+        if (!state.truckState.driverId || state.truckState.driverId === actorId) {
+          state.truckState.driverId = actorId;
+          state.truckState.driverName = actorName;
+          broadcast({ type: 'truck-state', truck: state.truckState });
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'truck-release') {
+      if (!state.sharedTruck) return;
+      const actorId = msg.actorId || fromPeerId;
+      if (state.mode === 'hosting') {
+        if (!state.truckState.driverId || state.truckState.driverId === actorId) {
+          state.truckState = Object.assign({}, state.truckState, msg.truck || {}, {
+            driverId: null,
+            driverName: '',
+            speed: 0,
+          });
+          broadcast({ type: 'truck-state', truck: state.truckState });
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'truck-state' && msg.truck) {
+      if (!state.sharedTruck) return;
+      state.truckState = Object.assign({}, state.truckState, msg.truck);
+      const sc = getScene();
+      if (sc && typeof sc.applySharedTruckSnapshot === 'function') {
+        sc.applySharedTruckSnapshot(state.truckState);
+      }
+      if (state.mode === 'hosting') {
+        broadcast({ type: 'truck-state', truck: state.truckState }, fromPeerId);
+      }
+      return;
+    }
+
+    if (msg.type === 'mission-sync') {
+      if (!state.sharedMissions || !TC.store) return;
+      TC.store.data.mission = msg.mission || null;
+      if (typeof msg.money === 'number') TC.store.data.money = msg.money;
+      if (typeof msg.deliveries === 'number') TC.store.data.deliveries = msg.deliveries;
+      if (typeof msg.earned === 'number') TC.store.data.earned = msg.earned;
+      if (Array.isArray(msg.history)) TC.store.data.history = msg.history;
+      TC.store.save();
+      if (state.mode === 'hosting') {
+        broadcast(msg, fromPeerId);
+      }
+    }
+  }
+
+  function sendFullSyncToClient(conn) {
+    const players = [getLocalStatePayload()];
+    state.clients.forEach((c) => {
+      if (c.player) players.push(c.player);
+    });
+    const sc = getScene();
+    const truck = sc && sc.truck ? Object.assign({}, state.truckState, {
+      seg: sc.truck.seg || state.truckState.seg || 'city',
+      cx: sc.truck.cx,
+      cy: sc.truck.cy,
+      rx: sc.truck.rx,
+      ry: sc.truck.ry,
+      heading: sc.truck.heading,
+      speed: sc.truck.speed,
+      steer: sc.truck.steer,
+      brakeLights: !!sc.truck.brakeLights,
+    }) : state.truckState;
+
+    try {
+      conn.send({
+        type: 'room-sync',
+        roomName: state.roomName,
+        roomCompany: state.roomCompany || getLocalCompanyName(),
+        sharedTruck: state.sharedTruck,
+        sharedMissions: state.sharedMissions,
+        players,
+        truck,
+        storeData: TC.store && TC.store.data ? {
+          mission: TC.store.data.mission,
+          money: TC.store.data.money,
+          deliveries: TC.store.data.deliveries,
+          earned: TC.store.data.earned,
+          history: TC.store.data.history,
+        } : null,
+      });
+    } catch (_) {}
+  }
+
+  function setupPeerEvents(peer) {
+    peer.on('connection', (conn) => {
+      if (state.mode !== 'hosting') {
+        try { conn.close(); } catch (_) {}
+        return;
+      }
+      const slot = state.clients.size + 1;
+      state.clients.set(conn.peer, { conn, player: null, lastSeen: Date.now(), slot });
+
+      conn.on('open', () => {
+        sendFullSyncToClient(conn);
+        updateHudBadge();
+        if (state.open) renderModal();
+      });
+
+      conn.on('data', (data) => {
+        handleIncomingMessage(conn.peer, data);
+      });
+
+      conn.on('close', () => {
+        const entry = state.clients.get(conn.peer);
+        const departedId = (entry && entry.player && entry.player.id) || conn.peer;
+        state.clients.delete(conn.peer);
+        destroyRemotePlayer(departedId);
+        if (state.truckState.driverId === departedId) {
+          state.truckState.driverId = null;
+          state.truckState.driverName = '';
+          broadcast({ type: 'truck-state', truck: state.truckState });
+        }
+        broadcast({
+          type: 'room-sync',
+          roomName: state.roomName,
+          roomCompany: state.roomCompany || getLocalCompanyName(),
+          sharedTruck: state.sharedTruck,
+          sharedMissions: state.sharedMissions,
+          players: Array.from(state.clients.values()).map((x) => x.player).filter(Boolean).concat([getLocalStatePayload()]),
+          truck: state.truckState,
+        });
+        updateHudBadge();
+        if (state.open) renderModal();
+      });
+
+      conn.on('error', () => {
+        state.clients.delete(conn.peer);
+        updateHudBadge();
+      });
+    });
+
+    peer.on('disconnected', () => {
+      if (state.mode === 'hosting' || state.mode === 'connected') {
+        state.statusMsg = 'Conexão de sinalização interrompida.';
+        if (state.open) renderModal();
+      }
+    });
+
+    peer.on('error', (err) => {
+      const msg = (err && (err.message || err.type)) || 'Erro na conexão P2P.';
+      state.statusMsg = 'Erro P2P: ' + msg;
+      if (state.mode === 'joining') {
+        state.mode = 'idle';
+      }
+      updateHudBadge();
+      if (state.open) renderModal();
+    });
+  }
+
+  function disconnect() {
+    clearRemotePlayers();
+    state.clients.forEach((entry) => {
+      try { entry.conn.close(); } catch (_) {}
+    });
+    state.clients.clear();
+    if (state.hostConn) {
+      try { state.hostConn.close(); } catch (_) {}
+      state.hostConn = null;
+    }
+    if (state.peer) {
+      try { state.peer.destroy(); } catch (_) {}
+      state.peer = null;
+    }
+    state.mode = 'idle';
+    state.spawnIndex = 0;
+    state.truckState.driverId = null;
+    state.truckState.driverName = '';
+    updateHudBadge();
+  }
+
+  function hostRoom(customRoomId, customRoomName) {
+    if (typeof window.Peer !== 'function') {
+      state.statusMsg = 'PeerJS não carregado. Verifique sua conexão com a internet.';
+      renderModal();
+      return;
+    }
+    disconnect();
+
+    const cleanCode = (customRoomId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') ||
+      ('TC-' + Math.random().toString(36).slice(2, 6).toUpperCase());
+    const cleanName = (customRoomName || '').trim() || ('Sala ' + cleanCode);
+
+    state.roomId = cleanCode;
+    state.roomName = cleanName;
+    state.roomCompany = getLocalCompanyName();
+    state.spawnIndex = 0;
+    state.mode = 'hosting';
+    state.statusMsg = 'Iniciando sala ' + cleanCode + '...';
+
+    try { localStorage.setItem(ROOM_ID_KEY, cleanCode); } catch (_) {}
+    try { localStorage.setItem(ROOM_NAME_KEY, cleanName); } catch (_) {}
+
+    const peer = new window.Peer('tc-room-' + cleanCode);
+    state.peer = peer;
+    setupPeerEvents(peer);
+
+    peer.on('open', () => {
+      state.statusMsg = 'Sala ' + cleanCode + ' aberta! Compartilhe o código com outros jogadores.';
+      updateHudBadge();
+      if (state.open) renderModal();
+    });
+
+    updateHudBadge();
+    renderModal();
+  }
+
+  function joinRoom(targetRoomId) {
+    if (typeof window.Peer !== 'function') {
+      state.statusMsg = 'PeerJS não carregado. Verifique sua conexão com a internet.';
+      renderModal();
+      return;
+    }
+    const cleanCode = (targetRoomId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!cleanCode) {
+      state.statusMsg = 'Informe o código da sala para entrar.';
+      renderModal();
+      return;
+    }
+
+    disconnect();
+    state.roomId = cleanCode;
+    state.mode = 'joining';
+    state.statusMsg = 'Conectando à sala ' + cleanCode + '...';
+    try { localStorage.setItem(ROOM_ID_KEY, cleanCode); } catch (_) {}
+
+    const peer = new window.Peer();
+    state.peer = peer;
+    setupPeerEvents(peer);
+
+    peer.on('open', () => {
+      const conn = peer.connect('tc-room-' + cleanCode, { reliable: true });
+      state.hostConn = conn;
+
+      conn.on('open', () => {
+        state.mode = 'connected';
+        state.spawnIndex = 1;
+        state.statusMsg = 'Conectado à sala ' + cleanCode + '!';
+        try {
+          conn.send({
+            type: 'player-state',
+            player: getLocalStatePayload(),
+          });
+        } catch (_) {}
+        updateHudBadge();
+        if (state.open) renderModal();
+      });
+
+      conn.on('data', (data) => {
+        handleIncomingMessage(conn.peer, data);
+      });
+
+      conn.on('close', () => {
+        clearRemotePlayers();
+        state.mode = 'idle';
+        state.hostConn = null;
+        state.statusMsg = 'Desconectado da sala.';
+        updateHudBadge();
+        if (state.open) renderModal();
+      });
+
+      conn.on('error', (err) => {
+        state.mode = 'idle';
+        state.statusMsg = 'Falha ao conectar: ' + ((err && err.message) || 'sala indisponível');
+        updateHudBadge();
+        if (state.open) renderModal();
+      });
+    });
+
+    updateHudBadge();
+    renderModal();
+  }
+
+  function setSharedTruckMode(enabled) {
+    state.sharedTruck = !!enabled;
+    if (!state.sharedTruck) {
+      state.truckState.driverId = null;
+      state.truckState.driverName = '';
+    }
+    if (state.mode === 'hosting') {
+      broadcast({
+        type: 'room-sync',
+        roomName: state.roomName,
+        roomCompany: state.roomCompany || getLocalCompanyName(),
+        sharedTruck: state.sharedTruck,
+        sharedMissions: state.sharedMissions,
+        truck: state.truckState,
+      });
+    }
+    const sc = getScene();
+    if (sc && typeof sc.refreshTruckLook === 'function') sc.refreshTruckLook();
+    renderModal();
+  }
+
+  function setSharedMissionsMode(enabled) {
+    state.sharedMissions = !!enabled;
+    if (state.mode === 'hosting') {
+      broadcast({
+        type: 'room-sync',
+        roomName: state.roomName,
+        roomCompany: state.roomCompany || getLocalCompanyName(),
+        sharedTruck: state.sharedTruck,
+        sharedMissions: state.sharedMissions,
+        storeData: TC.store && TC.store.data ? {
+          mission: TC.store.data.mission,
+          money: TC.store.data.money,
+          deliveries: TC.store.data.deliveries,
+          earned: TC.store.data.earned,
+          history: TC.store.data.history,
+        } : null,
+      });
+    }
+    renderModal();
+  }
+
+  function isActive() {
+    return state.mode === 'hosting' || state.mode === 'connected';
+  }
+
+  function isHost() {
+    return state.mode === 'hosting';
+  }
+
+  function isSharedTruckMode() {
+    return isActive() && state.sharedTruck;
+  }
+
+  function isSharedMissions() {
+    return isActive() && state.sharedMissions;
+  }
+
+  function getRoomCompany() {
+    if (!isActive()) return '';
+    return state.roomCompany || getLocalCompanyName();
+  }
+
+  function getSpawnIndex() {
+    return state.spawnIndex || 0;
+  }
+
+  function getLocalId() {
+    return state.localId;
+  }
+
+  function hasPersonalTruck() {
+    if (!isActive()) return true;
+    if (state.sharedTruck) return true;
+    const d = TC.store && TC.store.data;
+    return !!(d && d.playerTruck);
+  }
+
+  function canDriveTruck() {
+    if (!isActive() || !state.sharedTruck) return true;
+    return !state.truckState.driverId || state.truckState.driverId === state.localId;
+  }
+
+  function getDriverName() {
+    return state.truckState.driverName || 'outro jogador';
+  }
+
+  function getTruckState() {
+    return state.truckState;
+  }
+
+  function claimTruck() {
+    if (!isActive() || !state.sharedTruck) return true;
+    if (state.truckState.driverId && state.truckState.driverId !== state.localId) {
+      return false;
+    }
+    state.truckState.driverId = state.localId;
+    state.truckState.driverName = getLocalPlayerName();
+    const payload = {
+      type: 'truck-claim',
+      actorId: state.localId,
+      actorName: state.truckState.driverName,
+      truck: state.truckState,
+    };
+    if (state.mode === 'hosting') broadcast(payload);
+    else sendToHost(payload);
     return true;
   }
 
-  function applyStateSnapshot(players) {
-    state.players = players;
-    renderLobby();
+  function releaseTruck(truckPatch) {
+    if (!isActive() || !state.sharedTruck) return;
+    if (state.truckState.driverId === state.localId) {
+      state.truckState = Object.assign({}, state.truckState, truckPatch || {}, {
+        driverId: null,
+        driverName: '',
+        speed: 0,
+      });
+      const payload = {
+        type: 'truck-release',
+        actorId: state.localId,
+        truck: state.truckState,
+      };
+      if (state.mode === 'hosting') broadcast(payload);
+      else sendToHost(payload);
+    }
+  }
+
+  function pushTruckState(truckPatch) {
+    if (!isActive() || !state.sharedTruck) return;
+    state.truckState = Object.assign({}, state.truckState, truckPatch || {}, {
+      driverId: state.localId,
+      driverName: getLocalPlayerName(),
+    });
+    const payload = {
+      type: 'truck-state',
+      actorId: state.localId,
+      truck: state.truckState,
+    };
+    if (state.mode === 'hosting') broadcast(payload);
+    else sendToHost(payload);
+  }
+
+  function syncMission() {
+    if (!isActive() || !state.sharedMissions || !TC.store || !TC.store.data) return;
+    const payload = {
+      type: 'mission-sync',
+      mission: TC.store.data.mission || null,
+      money: TC.store.data.money,
+      deliveries: TC.store.data.deliveries,
+      earned: TC.store.data.earned,
+      history: TC.store.data.history,
+    };
+    if (state.mode === 'hosting') broadcast(payload);
+    else sendToHost(payload);
+  }
+
+  function isColorOccupied(color) {
+    if (!color || !isActive()) return false;
+    let occupied = false;
+    state.remotePlayers.forEach((rp) => {
+      if (rp.data && rp.data.color && rp.data.color.toLowerCase() === String(color).toLowerCase()) {
+        occupied = true;
+      }
+    });
+    return occupied;
+  }
+
+  function getSavedRoomCode() {
+    try {
+      return localStorage.getItem(ROOM_ID_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function getSavedRoomName() {
+    try {
+      return localStorage.getItem(ROOM_NAME_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function renderModal() {
+    const body = $('#mp-body');
+    if (!body) return;
+
+    const savedRooms = readRoomSaves();
+    const defaultCode = state.roomId || getSavedRoomCode() || ('TC-' + Math.random().toString(36).slice(2, 6).toUpperCase());
+    const defaultName = state.roomName || getSavedRoomName() || 'Sala Trucker City';
+
+    const playersList = [getLocalStatePayload()];
+    state.remotePlayers.forEach((rp) => {
+      if (rp.data) playersList.push(rp.data);
+    });
+
+    const savedRoomsHtml = savedRooms.length
+      ? savedRooms.map((item) => {
+        const dt = new Date(item.savedAt || Date.now()).toLocaleString('pt-BR');
+        const moneyFmt = TC.store && TC.store.fmt ? TC.store.fmt(item.storeData && item.storeData.money || 0) : '$ 0';
+        const deliv = (item.storeData && item.storeData.deliveries) || 0;
+        const activeTag = state.pendingLoadRoomId === item.roomId ? ' <span class="mp-tag">Selecionado</span>' : '';
+        return (
+          '<div class="mp-save-row">' +
+            '<div>' +
+              '<b>' + esc(item.roomName || item.roomId) + '</b>' + activeTag +
+              '<div class="mp-muted">Código: ' + esc(item.roomId) + ' · ' + esc(item.roomCompany || '') + ' · ' + deliv + ' entregas · ' + moneyFmt + ' · ' + esc(dt) + '</div>' +
+            '</div>' +
+            '<div class="mp-row">' +
+              '<button class="btn sm primary" data-mp-act="load-save" data-room-id="' + esc(item.roomId) + '">Carregar</button>' +
+              '<button class="btn sm danger" data-mp-act="del-save" data-room-id="' + esc(item.roomId) + '">Excluir</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('')
+      : '<div class="mp-muted">Nenhum progresso de sala salvo ainda.</div>';
+
+    body.innerHTML =
+      '<div class="mp-grid">' +
+        '<div class="mp-card">' +
+          '<h3>Criar ou Entrar em Sala P2P</h3>' +
+          (state.statusMsg ? '<div class="mp-status">' + esc(state.statusMsg) + '</div>' : '') +
+          '<label class="mp-lbl">Nome da sala</label>' +
+          '<input id="mp-room-name" class="mp-input" type="text" maxlength="32" value="' + esc(defaultName) + '" />' +
+          '<label class="mp-lbl">Código da sala</label>' +
+          '<input id="mp-room-code" class="mp-input" type="text" maxlength="16" value="' + esc(defaultCode) + '" />' +
+          '<div class="mp-row" style="margin-top:12px">' +
+            '<button class="btn primary" data-mp-act="host">Criar Sala (Host)</button>' +
+            '<button class="btn success" data-mp-act="join">Entrar na Sala</button>' +
+            (isActive() || state.mode === 'joining'
+              ? '<button class="btn danger" data-mp-act="leave">Sair da Sala</button>'
+              : '') +
+          '</div>' +
+          '<hr class="mp-sep" />' +
+          '<h4>Modos Compartilhados</h4>' +
+          '<label class="mp-check"><input type="checkbox" id="mp-shared-truck"' + (state.sharedTruck ? ' checked' : '') + ' /> Caminhão compartilhado (todos usam o mesmo caminhão, 1 motorista por vez)</label>' +
+          '<label class="mp-check"><input type="checkbox" id="mp-shared-missions"' + (state.sharedMissions ? ' checked' : '') + ' /> Contratos e missões compartilhados</label>' +
+        '</div>' +
+        '<div class="mp-card">' +
+          '<h3>Jogadores na Sala (' + playersList.length + ')</h3>' +
+          '<div class="mp-players">' +
+            playersList.map((p) =>
+              '<div class="mp-player-row">' +
+                '<span class="mp-swatch" style="background:' + esc(p.color || '#2d7ff9') + '"></span>' +
+                '<div><b>' + esc(p.name || 'Jogador') + '</b><div class="mp-muted">' +
+                  (p.driving ? 'Dirigindo caminhão' : p.indoor ? 'No escritório' : 'A pé') +
+                  ' · ' + esc((p.seg || 'city').toUpperCase()) +
+                '</div></div>' +
+              '</div>'
+            ).join('') +
+          '</div>' +
+          '<hr class="mp-sep" />' +
+          '<div class="mp-row-between"><h4>Saves de Sala (Host)</h4>' +
+            (state.mode === 'hosting'
+              ? '<button class="btn sm primary" data-mp-act="save-now">Salvar progresso agora</button>'
+              : '') +
+          '</div>' +
+          '<div class="mp-saves">' + savedRoomsHtml + '</div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function open() {
+    state.open = true;
+    renderModal();
+  }
+
+  function close() {
+    state.open = false;
   }
 
   function sendLocalState() {
-    if (!state.peer) return;
-    const me = state.players[state.peer.id];
-    if (!me || !state.scene) return;
-    const s = state.scene;
-    const point = s.state === 'driving'
-      ? { x: s.truck.cx, y: s.truck.cy, heading: s.truck.heading, speed: s.truck.speed }
-      : { x: s.p.x, y: s.p.y, heading: s.p.rotation, speed: 0 };
-    const patch = Object.assign(point, {
-    area: s.indoor ? 'office' : (s.seg ? s.seg.id : ''),
-      mapId: s.seg ? s.seg.id : '',
-      vehicle: s.state === 'driving' ? 'truck' : 'foot',
-    indoor: !!s.indoor,
-    });
-    Object.assign(me, patch);
-    if (state.isHost) broadcastState();
-    else if (state.hostConn && state.hostConn.open) state.hostConn.send({ type: 'state', state: patch });
-  }
-
-  function broadcastStart() {
-    const msg = { type: 'start', rule: state.rule, difficulty: state.difficulty,
-      sharedMoney: state.sharedMoney, balance: state.sharedBalance };
-    Object.keys(state.connections).forEach((id) => {
-      try { if (state.connections[id].open) state.connections[id].send(msg); } catch (_) {}
-    });
-  }
-
-  function startSession() {
-    if (state.started) return;
-    state.started = true;
-    if (TC.store && TC.store.beginMultiplayer) TC.store.beginMultiplayer(state.rule, state.isHost);
-    if (state.sharedMoney && TC.store && TC.store.data) {
-      state.sharedBalance = state.isHost ? TC.store.data.money : state.sharedBalance;
-      TC.store.data.money = state.sharedBalance;
+    if (!isActive()) return;
+    const payload = {
+      type: 'player-state',
+      player: getLocalStatePayload(),
+    };
+    if (state.mode === 'hosting') {
+      broadcast(payload);
+    } else if (state.mode === 'connected') {
+      sendToHost(payload);
     }
-    if (TC.beginMultiplayer) TC.beginMultiplayer(state.difficulty);
+    updateRemotePlayers();
   }
 
-  function hostStart() {
-    if (!state.isHost) return;
-    state.rule = document.querySelector('input[name="mp-rule"]:checked')?.value || 'zero';
-    state.difficulty = document.querySelector('[data-mp-diff].selected')?.dataset.mpDiff || 'easy';
-    state.sharedMoney = state.rule === 'zero' && $('#mp-shared-money').checked;
-    state.sharedBalance = state.sharedMoney ? 500 : 0;
-    broadcastStart();
-    startSession();
-  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mp-act]');
+    if (!btn) return;
+    const act = btn.dataset.mpAct;
+    const codeInput = $('#mp-room-code');
+    const nameInput = $('#mp-room-name');
+    if (act === 'host') {
+      hostRoom(codeInput ? codeInput.value : '', nameInput ? nameInput.value : '');
+    } else if (act === 'join') {
+      joinRoom(codeInput ? codeInput.value : '');
+    } else if (act === 'leave') {
+      disconnect();
+      state.statusMsg = 'Você saiu da sala.';
+      renderModal();
+    } else if (act === 'save-now') {
+      saveRoomProgress();
+    } else if (act === 'load-save') {
+      loadRoomProgressById(btn.dataset.roomId);
+    } else if (act === 'del-save') {
+      deleteRoomSave(btn.dataset.roomId);
+    }
+  });
 
-  function createRemotePlayers() {
-    if (!state.scene) return;
-    const scene = state.scene;
-    Object.keys(state.players).forEach((id) => {
-      if (id === (state.peer && state.peer.id)) return;
-      const p = state.players[id];
-      if (!p) return;
-      let r = state.remote[id];
-      if (!r) {
-        const avatar = scene.add.container(0, 0).setDepth(21);
-        const shadow = scene.add.ellipse(2, 3, 28, 24, 0x000000, 0.25);
-        const truck = scene.add.rectangle(0, 0, 38, 24, 0xf2f2f2).setVisible(false).setStrokeStyle(2, 0xffffff);
-        const person = scene.add.circle(0, 0, 10, 0x2d7ff9).setStrokeStyle(2, 0xffffff);
-        const label = scene.add.text(0, -30, '', {
-          fontFamily: 'system-ui, sans-serif', fontSize: '12px', color: '#ffffff',
-          backgroundColor: 'rgba(8,12,30,.82)', padding: { left: 6, right: 6, top: 3, bottom: 3 },
-        }).setOrigin(0.5);
-        avatar.add([shadow, truck, person, label]);
-        avatar.setData('remotePlayer', true);
-        avatar.setSize(100, 90);
-        avatar.setInteractive(new Phaser.Geom.Rectangle(-50, -45, 100, 90), Phaser.Geom.Rectangle.Contains);
-        r = state.remote[id] = { avatar, truck, person, label, tx: p.x || 0, ty: p.y || 0, th: p.heading || 0,
-          labelUntil: 0, color: '', labelText: '' };
-        label.setVisible(false);
-        avatar.on('pointerdown', () => {
-          r.labelUntil = scene.time.now + 3000;
-          label.setVisible(true);
-        });
-      }
-      r.tx = p.x || r.tx;
-      r.ty = p.y || r.ty;
-      r.th = p.heading || r.th;
-    });
-  }
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'mp-shared-truck') {
+      setSharedTruckMode(!!e.target.checked);
+    } else if (e.target && e.target.id === 'mp-shared-missions') {
+      setSharedMissionsMode(!!e.target.checked);
+    }
+  });
 
-  function updateRemotePlayers(time, delta) {
-    if (!state.scene) return;
-    const scene = state.scene;
-    const dt = Math.min(Math.max((delta || 16.67) / 1000, 0), 0.1);
-    const smoothing = 1 - Math.exp(-12 * dt);
-    createRemotePlayers();
-    Object.keys(state.remote).forEach((id) => {
-      const r = state.remote[id];
-      const p = state.players[id];
-      if (!r) return;
-      if (!p) { r.avatar.setVisible(false); return; }
-      r.avatar.x += (r.tx - r.avatar.x) * smoothing;
-      r.avatar.y += (r.ty - r.avatar.y) * smoothing;
-      r.avatar.rotation = r.th;
-      const area = scene.indoor ? 'office' : (scene.seg ? scene.seg.id : '');
-      const visible = p.area === area;
-      r.avatar.setVisible(visible);
-      r.truck.setVisible(p.vehicle === 'truck' && visible);
-      r.person.setVisible(p.vehicle !== 'truck' && visible);
-      if (r.color !== p.characterColor) {
-        r.color = p.characterColor;
-        const color = Phaser.Display.Color.HexStringToColor(p.characterColor).color;
-        r.person.setFillStyle(color);
-        r.truck.setFillStyle(color);
-      }
-      const labelText = p.playerName + '\n' + p.companyName;
-      if (r.labelText !== labelText) {
-        r.labelText = labelText;
-        r.label.setText(labelText);
-      }
-      if (r.labelUntil && scene.time.now >= r.labelUntil) {
-        r.labelUntil = 0;
-        r.label.setVisible(false);
-      }
-    });
-  }
-
-  function initUi() {
-    document.querySelectorAll('[data-mp-action]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-mp-action]').forEach((b) => b.classList.toggle('selected', b === btn));
-        $('#mp-join').classList.toggle('hidden', btn.dataset.mpAction !== 'join');
-        $('#mp-create').classList.toggle('hidden', btn.dataset.mpAction !== 'create');
-        $('#mp-lobby').classList.add('hidden');
-        setStatus('');
-        $('#mp-room-code-row').classList.add('hidden');
-      });
-    });
-    document.querySelectorAll('[data-mp-diff]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-mp-diff]').forEach((b) => b.classList.toggle('selected', b === btn));
-      });
-    });
-    $('#btn-mp-host-start')?.addEventListener('click', () => {
-      if (!state.peer) createRoom();
-      else hostStart();
-    });
-    document.querySelectorAll('input[name="mp-rule"]').forEach((radio) => {
-      radio.addEventListener('change', () => {
-        const shared = $('#mp-shared-money');
-        if (radio.checked && radio.value === 'shared') {
-          shared.checked = false;
-          shared.disabled = true;
-        } else if (radio.checked && radio.value === 'zero') {
-          shared.disabled = false;
-        }
-      });
-    });
-    $('#btn-mp-lobby-copy')?.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(state.roomCode);
-        setStatus('Código copiado.');
-      } catch (_) { setStatus('Código: ' + state.roomCode); }
-    });
-    $('#btn-mp-join')?.addEventListener('click', joinRoom);
-    $('#btn-mp-start')?.addEventListener('click', hostStart);
-    $('#btn-mp-copy')?.addEventListener('click', async () => {
-      const code = $('#mp-room-code-display').textContent;
-      try {
-        await navigator.clipboard.writeText(code);
-        setStatus('Código copiado.');
-      } catch (_) {
-        setStatus('Código: ' + code);
-      }
-    });
-  }
-
-  initUi();
-
-  const originalStart = TC.startGame;
-  TC.startGame = function () {
-    originalStart();
-    const timer = setInterval(() => {
-      const game = window.Phaser && Phaser.GAMES && Phaser.GAMES[Phaser.GAMES.length - 1];
-      const scene = game && game.scene && game.scene.getScene('World');
-      if (scene && scene.truck && scene.seg) {
-        clearInterval(timer);
-        state.scene = scene;
-        scene.events.on(Phaser.Scenes.Events.POST_UPDATE, updateRemotePlayers);
-      }
-    }, 100);
+  TC.multiplayer = {
+    open,
+    close,
+    hostRoom,
+    joinRoom,
+    disconnect,
+    isActive,
+    isHost,
+    isSharedTruckMode,
+    isSharedMissions,
+    getRoomCompany,
+    getSpawnIndex,
+    getLocalId,
+    hasPersonalTruck,
+    canDriveTruck,
+    getDriverName,
+    getTruckState,
+    claimTruck,
+    releaseTruck,
+    pushTruckState,
+    syncMission,
+    isColorOccupied,
+    saveRoomProgress,
+    loadRoomProgressById,
   };
 
-  setInterval(sendLocalState, 80);
+  setTimeout(() => {
+    const sc = getScene();
+    if (sc && sc.events) {
+      sc.events.on(Phaser.Scenes.Events.POST_UPDATE, updateRemotePlayers);
+    }
+  }, 100);
+
+  setInterval(sendLocalState, 60);
 })();
