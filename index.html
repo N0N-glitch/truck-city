@@ -75,6 +75,7 @@
           <label><input type="radio" name="mp-rule" value="shared" /> Carreira Compartilhada</label>
         </div>
         <label class="mp-shared-money"><input id="mp-shared-money" type="checkbox" /> Dinheiro Compartilhado</label>
+        <label class="mp-shared-money"><input id="mp-shared-missions" type="checkbox" /> Missões Compartilhadas</label>
         <div class="mp-difficulty" aria-label="Dificuldade">
           <button type="button" data-mp-diff="easy" class="mode-tab selected">Fácil</button>
           <button type="button" data-mp-diff="medium" class="mode-tab">Médio</button>
@@ -86,6 +87,16 @@
         <h2>Sala <span id="mp-lobby-code"></span></h2>
         <div id="mp-player-list"></div>
         <div class="room-code-row"><span>Código</span><b id="mp-lobby-code-copy"></b><button class="btn" id="btn-mp-lobby-copy" type="button">Copiar</button></div>
+        <div id="mp-company-setup" class="hidden" style="margin:10px 0;padding:10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(10,16,28,.65)">
+          <label>Nome da Transportadora nesta partida<input id="mp-room-company" type="text" maxlength="24" placeholder="Ex.: Frota União" autocomplete="off" /></label>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="big" id="btn-mp-confirm-start" type="button" style="flex:1">Confirmar e iniciar</button>
+            <button class="ghost" id="btn-mp-cancel-start" type="button">Cancelar</button>
+          </div>
+        </div>
+        <div id="mp-host-save-row" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+          <button class="btn" id="btn-mp-load-save" type="button">Carregar progresso salvo</button>
+        </div>
         <button class="big" id="btn-mp-start" type="button">Começar a partida</button>
         <span id="mp-lobby-state"></span>
       </div>
@@ -261,4 +272,4 @@
   <script src="js/convoy.js?v=8"></script>
   <script src="js/multiplayer.js?v=9"></script>
 </body>
-    </html>
+          </html>
