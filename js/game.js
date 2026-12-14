@@ -315,6 +315,7 @@
 
     create() {
       this.seg = SEGMENTS.city;
+      this.truckSeg = SEGMENTS.city;
       this.state = 'foot';      // 'driving' | 'foot'
       this.indoor = true;       // a pé dentro do escritório?
       this.uiOpen = false;      // computador aberto?
@@ -325,6 +326,7 @@
       this.interaction = null;
       this.zoneInside = {};
       this.zoneGfx = {};
+      this.outdoorObjects = [];
       this.solids = {
         city: [], br: [], district: [], brn: [], newcity: [], quarry: [], sawmill: [],
         farm_south_east: [], farm_south_west: [],
@@ -342,7 +344,9 @@
       this.blockers = [{ x: 0, y: 0, r: 72, hw: 40 }, { x: 0, y: 0, r: 14, hw: 14 }];
 
       this.buildTextures();
-      this.traffic = TC.createTraffic(this);
+      this.traffic = typeof TC.createTraffic === 'function'
+        ? TC.createTraffic(this)
+        : { setSegment: function () {}, update: function () {}, hit: function () {}, solids: [] };
 
       this.buildCity();
       this.buildHighway(SEGMENTS.br, {
@@ -379,6 +383,7 @@
       this.createBeacon();
       this.createInput();
       this.refreshTruckLook();
+      this.syncOutdoorVisibility();
 
       const cam = this.cameras.main;
       this.applyBounds();
@@ -398,6 +403,21 @@
 
       TC.ui.setDriving(false);
       TC.ui.banner(this.seg.name, this.seg.sub);
+    }
+
+    trackOutdoor(obj) {
+      if (obj && typeof obj.setVisible === 'function') this.outdoorObjects.push(obj);
+      return obj;
+    }
+
+    syncOutdoorVisibility() {
+      const showOutdoor = !this.indoor;
+      for (let i = 0; i < this.outdoorObjects.length; i++) {
+        this.outdoorObjects[i].setVisible(showOutdoor);
+      }
+      if (this.truckView) {
+        this.truckView.setVisible(showOutdoor && this.hasPersonalTruck() && this.truckSeg.id === this.seg.id);
+      }
     }
 
     /* ---------------- CÂMERA ---------------- */
@@ -428,6 +448,7 @@
       const truckSpawn = OFFICE_TRUCK_SPAWNS[slot];
       this.p.setPosition(roomSpawn.x, roomSpawn.y).setVisible(true);
       this.p.rotation = -Math.PI / 2;
+      this.truckSeg = SEGMENTS.city;
       this.truck.heading = truckSpawn.heading;
       this.truck.speed = 0;
       this.truck.steer = 0;
@@ -447,6 +468,7 @@
       this.traffic.setSegment(seg);
       this.applyBounds();
       this.applyZoom();
+      this.syncOutdoorVisibility();
     }
 
     /* ---------------- TEXTURAS ---------------- */
@@ -482,51 +504,51 @@
     }
 
     addSign(x, y, text, bg) {
-      return this.add
+      return this.trackOutdoor(this.add
         .text(x, y, text, {
           fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
           backgroundColor: bg || '#0b6b3a', padding: { x: 8, y: 5 },
         })
         .setOrigin(0.5)
-        .setDepth(6);
+        .setDepth(6));
     }
 
     /* ---------------- CIDADE ---------------- */
     buildCity() {
       const sol = this.solids.city;
-      this.add.image(0, 0, 'tex-ground').setOrigin(0).setDepth(0);
+      this.trackOutdoor(this.add.image(0, 0, 'tex-ground').setOrigin(0).setDepth(0));
 
       this.makeZone('cargo');
       this.makeZone('work');
       this.buildCityExits();
 
       // prédio do escritório
-      this.add.image(OFFICE.x - 10, OFFICE.y - 20, 'tex-office').setOrigin(0).setDepth(4);
-      this.add
+      this.trackOutdoor(this.add.image(OFFICE.x - 10, OFFICE.y - 20, 'tex-office').setOrigin(0).setDepth(4));
+      this.trackOutdoor(this.add
         .text(OFFICE.x + OFFICE.w / 2, OFFICE.y + 80, 'TRUCK CITY', {
           fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold',
           color: '#e6eef9', stroke: '#2c3a4d', strokeThickness: 4,
         })
-        .setOrigin(0.5).setDepth(5).setAlpha(0.92);
-      this.add
+        .setOrigin(0.5).setDepth(5).setAlpha(0.92));
+      this.trackOutdoor(this.add
         .text(OFFICE.x + OFFICE.w / 2, OFFICE.y + 112, 'LOGÍSTICA & OBRAS', {
           fontFamily: 'monospace', fontSize: '13px', color: '#c9d6e8',
         })
-        .setOrigin(0.5).setDepth(5).setAlpha(0.9);
+        .setOrigin(0.5).setDepth(5).setAlpha(0.9));
 
       this.addSolid(sol, OFFICE.x, OFFICE.y, OFFICE.w, OFFICE.h);
       CFG.hedges.forEach((h) => this.addSolid(sol, h.x, h.y, h.w, h.h));
 
       // árvores (copa acima do caminhão, tronco sólido)
       TREES.filter((p) => !(EXPANDED_MAP && p[0] === 1900 && p[1] === 1300)).forEach((p) => {
-        this.add.image(p[0], p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.trackOutdoor(this.add.image(p[0], p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
         this.addSolid(sol, p[0] - 17, p[1] - 17, 34, 34);
       });
     }
 
     // Marcações e placas das saídas norte, oeste e leste (a sul já vem na textura)
     buildCityExits() {
-      const g = this.add.graphics().setDepth(1.5);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(1.5));
 
       // seta apontando para o ângulo "a" (triângulo + haste: formas convexas)
       const arrow = (cx, cy, a) => {
@@ -564,9 +586,9 @@
 
     makeZone(key) {
       const z = ZONES[key];
-      this.zoneGfx[key] = this.add.graphics().setDepth(2);
+      this.zoneGfx[key] = this.trackOutdoor(this.add.graphics().setDepth(2));
       this.drawZone(key, false);
-      this.add
+      this.trackOutdoor(this.add
         .text(z.x + z.w / 2, z.y + z.h / 2, z.label, {
           fontFamily: 'monospace',
           fontSize: '22px',
@@ -576,7 +598,7 @@
           strokeThickness: 4,
         })
         .setOrigin(0.5)
-        .setDepth(3);
+        .setDepth(3));
     }
 
     drawZone(key, active) {
@@ -600,16 +622,15 @@
     /* ---------------- RODOVIA BR-116 (Sul e Norte) ---------------- */
     buildHighway(S, o) {
       const B = CFG.br;
-      const sol = this.solids[S.id];
       const ox = S.ox;
       const oy = S.oy;
       const rnd = ART.mulberry32(o.seed);
 
       // grama (cobre também a margem extra da câmera)
-      this.add.tileSprite(ox - S.padX, oy, S.w + 2 * S.padX, S.h, 'tex-grass').setOrigin(0).setDepth(0);
+      this.trackOutdoor(this.add.tileSprite(ox - S.padX, oy, S.w + 2 * S.padX, S.h, 'tex-grass').setOrigin(0).setDepth(0));
 
       // campos de plantio ao longe
-      const fields = this.add.graphics().setDepth(0.5);
+      const fields = this.trackOutdoor(this.add.graphics().setDepth(0.5));
       const fcols = [0x4d7c3f, 0x6f8f3a, 0xb59a45, 0x3f6e4a];
       for (let i = 0; i < 16; i++) {
         const left = i % 2 === 0;
@@ -622,7 +643,7 @@
       }
 
       // pista (4 pistas + acostamentos)
-      this.add.tileSprite(ox + B.roadX, oy, B.roadW, S.h, 'tex-hwy').setOrigin(0).setDepth(1);
+      this.trackOutdoor(this.add.tileSprite(ox + B.roadX, oy, B.roadW, S.h, 'tex-hwy').setOrigin(0).setDepth(1));
 
       // defensas metálicas dos dois lados (sólidas)
       const railL = ox + B.roadX - 24;
@@ -635,15 +656,15 @@
         const xL = 20 + rnd() * 240;
         const xR = 930 + rnd() * 230;
         if (!this.isFarmEntranceOpen(S, 'W', y)) {
-          this.add.image(ox + xL, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+          this.trackOutdoor(this.add.image(ox + xL, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
         }
         if (!this.isFarmEntranceOpen(S, 'E', y)) {
-          this.add.image(ox + xR, oy + y + rnd() * 40, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+          this.trackOutdoor(this.add.image(ox + xR, oy + y + rnd() * 40, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
         }
       }
       for (let y = 100; y < S.h; y += 160 + rnd() * 80) {
-        this.add.image(ox - 120 - rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        this.add.image(ox + S.w + 120 + rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.trackOutdoor(this.add.image(ox - 120 - rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
+        this.trackOutdoor(this.add.image(ox + S.w + 120 + rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
       }
 
       // pórticos com placas
@@ -651,12 +672,12 @@
 
       // marcos de quilômetro (lado direito) e escudos BR
       for (let k = 1; k <= 7; k++) {
-        this.add
+        this.trackOutdoor(this.add
           .text(ox + B.roadX + B.roadW + 52, oy + k * 640 * ROAD_LENGTH_SCALE, 'KM ' + (100 + k), {
             fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#111111',
             backgroundColor: '#f4f4f4', padding: { x: 5, y: 3 },
           })
-          .setOrigin(0.5).setDepth(6);
+          .setOrigin(0.5).setDepth(6));
       }
       [300, 1700, 3300].forEach((y) => this.addShield(ox + 250, oy + y * ROAD_LENGTH_SCALE));
       this.addSign(ox + 1040, oy + o.backY * ROAD_LENGTH_SCALE, o.backText);
@@ -671,14 +692,14 @@
       openings.forEach((opening) => {
         if (opening.start > cursor) {
           const height = opening.start - cursor;
-          this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
+          this.trackOutdoor(this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3));
           this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
         }
         cursor = Math.max(cursor, opening.end);
       });
       if (cursor < S.h) {
         const height = S.h - cursor;
-        this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
+        this.trackOutdoor(this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3));
         this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
       }
     }
@@ -690,10 +711,10 @@
     }
 
     addShield(x, y) {
-      this.add.rectangle(x, y, 46, 54, 0xf2c200).setStrokeStyle(3, 0x111111).setDepth(6);
-      this.add
+      this.trackOutdoor(this.add.rectangle(x, y, 46, 54, 0xf2c200).setStrokeStyle(3, 0x111111).setDepth(6));
+      this.trackOutdoor(this.add
         .text(x, y, 'BR\n116', { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#111111', align: 'center' })
-        .setOrigin(0.5).setDepth(7);
+        .setOrigin(0.5).setDepth(7));
     }
 
     // Pórtico sobre a pista (fica acima do caminhão)
@@ -702,7 +723,7 @@
       const x0 = S.ox + B.roadX - 36;
       const w = B.roadW + 72;
       const cx = S.ox + B.roadX + B.roadW / 2;
-      const g = this.add.graphics().setDepth(15);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(15));
       g.fillStyle(0x000000, 0.22);
       g.fillRect(x0 + 10, y + 16, w, 18);
       g.fillStyle(0x4a5059, 1);
@@ -714,9 +735,9 @@
       g.fillRect(cx - 190, y - 36, 380, 52);
       g.lineStyle(3, 0xffffff, 1);
       g.strokeRect(cx - 188, y - 34, 376, 48);
-      this.add
+      this.trackOutdoor(this.add
         .text(cx, y - 10, text, { fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#ffffff' })
-        .setOrigin(0.5).setDepth(16);
+        .setOrigin(0.5).setDepth(16));
     }
 
     /* ---------------- DISTRITO INDUSTRIAL ---------------- */
@@ -728,15 +749,15 @@
       const rnd = ART.mulberry32(5);
 
       // gramado externo + pátio de concreto
-      this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-grass').setOrigin(0).setDepth(0);
-      this.add.tileSprite(ox, oy, S.w, S.h, 'tex-concrete').setOrigin(0).setDepth(0.2);
+      this.trackOutdoor(this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-grass').setOrigin(0).setDepth(0));
+      this.trackOutdoor(this.add.tileSprite(ox, oy, S.w, S.h, 'tex-concrete').setOrigin(0).setDepth(0.2));
 
       // ruas: entrada (norte) e via do pátio
-      this.add.tileSprite(ox + 700, oy, 200, 520, 'tex-asphalt').setOrigin(0).setDepth(1);
-      this.add.tileSprite(ox + 80, oy + 500, 1440, 220, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.trackOutdoor(this.add.tileSprite(ox + 700, oy, 200, 520, 'tex-asphalt').setOrigin(0).setDepth(1));
+      this.trackOutdoor(this.add.tileSprite(ox + 80, oy + 500, 1440, 220, 'tex-asphalt').setOrigin(0).setDepth(1));
 
       // marcações
-      const g = this.add.graphics().setDepth(2);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(2));
       g.fillStyle(0xe8d44d, 1);
       for (let y = 0; y < 500; y += 80) g.fillRect(ox + 798, oy + y, 4, 40);
       for (let x = 80; x < 1520; x += 80) {
@@ -756,25 +777,25 @@
       this.makeZone('warehouse');
       this.makeZone('port');
 
-      const label = (x, y, txt) => this.add
+      const label = (x, y, txt) => this.trackOutdoor(this.add
         .text(x, y, txt, {
           fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#ffffff',
           stroke: '#1d2733', strokeThickness: 4,
         })
-        .setOrigin(0.5).setDepth(5).setAlpha(0.95);
+        .setOrigin(0.5).setDepth(5).setAlpha(0.95));
 
       // Armazém Central
-      this.add.image(ox + 130, oy + 930, 'tex-warehouse').setOrigin(0).setDepth(4);
+      this.trackOutdoor(this.add.image(ox + 130, oy + 930, 'tex-warehouse').setOrigin(0).setDepth(4));
       this.addSolid(sol, ox + 130, oy + 930, 432, 272);
       label(ox + 346, oy + 1040, 'ARMAZÉM CENTRAL');
 
       // Galpão logístico (decoração)
-      this.add.image(ox + 1040, oy + 110, 'tex-warehouse').setOrigin(0).setDepth(4);
+      this.trackOutdoor(this.add.image(ox + 1040, oy + 110, 'tex-warehouse').setOrigin(0).setDepth(4));
       this.addSolid(sol, ox + 1040, oy + 110, 432, 272);
       label(ox + 1256, oy + 220, 'GALPÃO LOGÍSTICO');
 
       // Terminal do Porto Seco (pilhas de contêineres) e blocos de contêineres
-      const gc = this.add.graphics().setDepth(4);
+      const gc = this.trackOutdoor(this.add.graphics().setDepth(4));
       const b1 = this.containerBlock(gc, ox + 960, oy + 930, 5, 5, rnd);
       this.addSolid(sol, ox + 960, oy + 930, b1.w, b1.h);
       const b2 = this.containerBlock(gc, ox + 100, oy + 70, 6, 4, rnd);
@@ -786,7 +807,7 @@
 
       // árvores no fundo do pátio
       [[150, 1450], [400, 1520], [700, 1450], [1000, 1530], [1300, 1460], [1500, 1540]].forEach((p) => {
-        this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.trackOutdoor(this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
         this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
       });
     }
@@ -821,13 +842,13 @@
       const Y = (value) => value;
 
       // terra batida em volta (cobre a margem extra da câmera)
-      this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-dirt').setOrigin(0).setDepth(0);
+      this.trackOutdoor(this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-dirt').setOrigin(0).setDepth(0));
 
       // ruas: entrada (sul) e via do canteiro
-      this.add.tileSprite(ox + 700, oy + Y(700), 200, Y(900), 'tex-asphalt').setOrigin(0).setDepth(1);
-      this.add.tileSprite(ox + 60, oy + Y(700), 1480, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.trackOutdoor(this.add.tileSprite(ox + 700, oy + Y(700), 200, Y(900), 'tex-asphalt').setOrigin(0).setDepth(1));
+      this.trackOutdoor(this.add.tileSprite(ox + 60, oy + Y(700), 1480, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1));
 
-      const g = this.add.graphics().setDepth(2);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(2));
       // quadras planejadas da futura cidade (linhas de topografia)
       g.lineStyle(3, 0xffffff, 0.14);
       for (let x = 80; x <= 1520; x += 220) g.lineBetween(ox + x, oy + Y(500), ox + x, oy + Y(690));
@@ -848,12 +869,12 @@
       this.makeZone('build');
 
       // canteiro de obras (cercado, sólido) com guindastes
-      this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setDepth(4);
+      this.trackOutdoor(this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setDepth(4));
       this.addSolid(sol, ox + 70, oy + Y(60), 640, Y(420));
-      [[250, 220], [520, 330]].forEach((p) => this.add.image(ox + p[0] + 70, oy + Y(p[1] + 60), 'tex-crane').setDepth(15));
+      [[250, 220], [520, 330]].forEach((p) => this.trackOutdoor(this.add.image(ox + p[0] + 70, oy + Y(p[1] + 60), 'tex-crane').setDepth(15)));
 
       // pilhas de material (areia e brita)
-      const m = this.add.graphics().setDepth(4);
+      const m = this.trackOutdoor(this.add.graphics().setDepth(4));
       [[1350, 250, 0xd9c07a], [1120, 160, 0xb0aca4]].forEach((p) => {
         m.fillStyle(0x000000, 0.22);
         m.fillEllipse(ox + p[0] + 6, oy + Y(p[1] + 8), 124, Y(124));
@@ -864,14 +885,14 @@
         this.addSolid(sol, ox + p[0] - 56, oy + Y(p[1] - 56), 112, Y(112));
       });
 
-      this.add
+      this.trackOutdoor(this.add
         .text(ox + 1180, oy + Y(420), 'NOVA CIDADE\nEM CONSTRUÇÃO', {
           fontFamily: 'monospace', fontSize: '24px', fontStyle: 'bold', color: '#ffffff', align: 'center',
           backgroundColor: '#b8431f', padding: { x: 12, y: 8 },
         })
-        .setOrigin(0.5).setDepth(6);
+        .setOrigin(0.5).setDepth(6));
       this.addSign(ox + 800, oy + Y(1480), '▼ BR-116 · TRUCK CITY');
-      if (EXPANDED_MAP) this.add.tileSprite(ox + 1540, oy + Y(700), 60, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
+      if (EXPANDED_MAP) this.trackOutdoor(this.add.tileSprite(ox + 1540, oy + Y(700), 60, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1));
     }
 
     /* ---------------- ESTRADAS RURAIS (Pedreira e Serraria) ---------------- */
@@ -881,10 +902,10 @@
       const sol = this.solids[S.id];
 
       // terreno (cobre a margem extra da câmera) e estrada
-      this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, o.ground).setOrigin(0).setDepth(0);
-      this.add.tileSprite(ox, oy + 300, S.w, 200, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.trackOutdoor(this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, o.ground).setOrigin(0).setDepth(0));
+      this.trackOutdoor(this.add.tileSprite(ox, oy + 300, S.w, 200, 'tex-asphalt').setOrigin(0).setDepth(1));
 
-      const g = this.add.graphics().setDepth(2);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(2));
       g.fillStyle(0xf2f2f2, 0.8);
       g.fillRect(ox, oy + 308, S.w, 3);
       g.fillRect(ox, oy + 489, S.w, 3);
@@ -902,7 +923,7 @@
       }
 
       // instalações (pedreira ou serraria) ao norte da estrada
-      this.add.image(ox + o.propX, oy + 6, o.prop).setOrigin(0).setDepth(4);
+      this.trackOutdoor(this.add.image(ox + o.propX, oy + 6, o.prop).setOrigin(0).setDepth(4));
       this.addSolid(sol, ox + o.propX, oy, 700, 272);
       this.addSign(ox + o.propX + 350, oy + 288, o.sign, '#7a3b12');
 
@@ -911,7 +932,7 @@
       if (o.trees) {
         for (let x = 120; x < S.w; x += 240) {
           const ty = oy + 740 + ((x * 7) % 30);
-          this.add.image(ox + x, ty, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+          this.trackOutdoor(this.add.image(ox + x, ty, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
           this.addSolid(sol, ox + x - 17, ty - 17, 34, 34);
         }
       }
@@ -925,8 +946,8 @@
       const roadW = CFG.br.roadW;
       const rampX = side === 'E' ? ox + roadX + roadW : ox;
       const rampW = side === 'E' ? S.w - (roadX + roadW) : roadX;
-      this.add.tileSprite(rampX, oy + y - 230, rampW, 460, 'tex-dirt').setOrigin(0).setDepth(1);
-      const g = this.add.graphics().setDepth(2);
+      this.trackOutdoor(this.add.tileSprite(rampX, oy + y - 230, rampW, 460, 'tex-dirt').setOrigin(0).setDepth(1));
+      const g = this.trackOutdoor(this.add.graphics().setDepth(2));
       g.fillStyle(0xe8d44d, 1);
       g.fillRect(rampX, oy + y - 2, rampW, 4);
       this.addSign(rampX + rampW / 2, oy + y - 260, 'ENTRADA · ' + name);
@@ -939,12 +960,12 @@
       const h = S.h;
       const sol = this.solids[S.id];
 
-      this.add.tileSprite(ox - 80, oy - 80, w + 160, h + 160, 'tex-dirt').setOrigin(0).setDepth(0);
-      this.add.tileSprite(ox + 80, oy + 370, w - 160, 260, 'tex-dirt').setOrigin(0).setDepth(1);
-      this.add.tileSprite(ox + 80, oy + 680, 520, 230, 'tex-grass').setOrigin(0).setAlpha(0.5).setDepth(0.5);
-      this.add.tileSprite(ox + 980, oy + 680, 500, 230, 'tex-grass').setOrigin(0).setAlpha(0.45).setDepth(0.5);
+      this.trackOutdoor(this.add.tileSprite(ox - 80, oy - 80, w + 160, h + 160, 'tex-dirt').setOrigin(0).setDepth(0));
+      this.trackOutdoor(this.add.tileSprite(ox + 80, oy + 370, w - 160, 260, 'tex-dirt').setOrigin(0).setDepth(1));
+      this.trackOutdoor(this.add.tileSprite(ox + 80, oy + 680, 520, 230, 'tex-grass').setOrigin(0).setAlpha(0.5).setDepth(0.5));
+      this.trackOutdoor(this.add.tileSprite(ox + 980, oy + 680, 500, 230, 'tex-grass').setOrigin(0).setAlpha(0.45).setDepth(0.5));
 
-      const g = this.add.graphics().setDepth(2);
+      const g = this.trackOutdoor(this.add.graphics().setDepth(2));
       const point = (x, y) => new Phaser.Geom.Point(ox + x, oy + y);
 
       // Vegetais em canteiros, afastados da estrada e do pátio de manobra.
@@ -1063,7 +1084,7 @@
       // Árvores e arbustos no perímetro, sem invadir o acesso ou o pátio.
       [[95, 155], [90, 300], [720, 90], [930, 110], [1480, 150], [1490, 320],
         [100, 760], [310, 875], [760, 860], [930, 900], [1480, 760], [1470, 900]].forEach((p) => {
-        this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.trackOutdoor(this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12));
         this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
       });
       [[660, 300], [690, 325], [900, 760], [940, 780], [1340, 700], [1375, 730]].forEach((p) => {
@@ -1203,7 +1224,7 @@
 
     // Atualiza pintura e carga visíveis conforme o estado salvo
     refreshTruckLook() {
-      this.truckView.setVisible(this.hasPersonalTruck());
+      this.truckView.setVisible(!this.indoor && this.hasPersonalTruck() && this.truckSeg.id === this.seg.id);
       const col = STORE.data.paint;
       if (this.paintKey !== col) {
         this.paintKey = col;
@@ -1370,8 +1391,9 @@
     updateTraffic(dt) {
       const t = this.truck;
       const b = this.blockers;
-      b[0].x = t.cx;
-      b[0].y = t.cy;
+      const truckHere = this.truckSeg.id === this.seg.id;
+      b[0].x = truckHere ? t.cx : -99999;
+      b[0].y = truckHere ? t.cy : -99999;
       const foot = this.state === 'foot' && !this.indoor;
       if (foot) {
         b[1].x = this.p.x;
@@ -1454,7 +1476,7 @@
       }
 
       // Limites do segmento: nas ruas que levam a outra área vira PORTAL (teleporte)
-      const seg = this.seg;
+      const seg = this.truckSeg;
       const MG = 80;
       const hitPortal = this.state === 'driving' ? this.portalAt(cx, cy) : null;
       t.portalHit = hitPortal;
@@ -1492,7 +1514,7 @@
       const ex = ac * hx + as * hy; // meia-extensão do caminhão no eixo X do mundo
       const ey = as * hx + ac * hy; // ... no eixo Y
 
-      const lists = [this.solids[this.seg.id], this.traffic.solids];
+      const lists = [this.solids[this.truckSeg.id], this.traffic.solids];
       for (let n = 0; n < 2; n++) {
         const list = lists[n];
         for (let i = 0; i < list.length; i++) {
@@ -1578,21 +1600,25 @@
         let ny = to.oy + p.arrive.y;
         if (p.arrive.axis === 'x') nx += off;
         else ny += off;
-        if (typeof p.arrive.heading === 'number') t.heading = p.arrive.heading;
+        const heading = typeof p.arrive.heading === 'number' ? p.arrive.heading : t.heading;
 
-        t.cx = nx;
-        t.cy = ny;
-        t.rx = nx - Math.cos(t.heading) * TRUCK.rearToCenter;
-        t.ry = ny - Math.sin(t.heading) * TRUCK.rearToCenter;
+        if (!fromFoot) {
+          this.truckSeg = to;
+          t.heading = heading;
+          t.cx = nx;
+          t.cy = ny;
+          t.rx = nx - Math.cos(t.heading) * TRUCK.rearToCenter;
+          t.ry = ny - Math.sin(t.heading) * TRUCK.rearToCenter;
+        }
         t.portalHit = null;
 
         this.setSegment(to);
         if (fromFoot) {
           this.p.setPosition(
-            clamp(nx - Math.cos(t.heading) * 120, to.ox + PLAYER.radius, to.ox + to.w - PLAYER.radius),
-            clamp(ny - Math.sin(t.heading) * 120, to.oy + PLAYER.radius, to.oy + to.h - PLAYER.radius)
+            clamp(nx, to.ox + PLAYER.radius, to.ox + to.w - PLAYER.radius),
+            clamp(ny, to.oy + PLAYER.radius, to.oy + to.h - PLAYER.radius)
           );
-          this.p.rotation = t.heading;
+          this.p.rotation = heading;
         }
         this.syncVisuals();
         const cameraTarget = fromFoot ? this.p : this.truckView;
@@ -1616,7 +1642,7 @@
 
     zoneContains(corners, key) {
       const z = ZONES[key];
-      if (z.seg !== this.seg.id) return false;
+      if (z.seg !== this.truckSeg.id) return false;
       const tol = ZONE_TOL;
       return corners.every(
         (pt) => pt.x >= z.x - tol && pt.x <= z.x + z.w + tol && pt.y >= z.y - tol && pt.y <= z.y + z.h + tol
@@ -1787,7 +1813,9 @@
         p.rotation = Phaser.Math.Angle.RotateTo(p.rotation, Math.atan2(dy, dx), 14 * dt);
       }
 
-      if (!this.indoor) this.pushPlayerOutOfTruck();
+      if (!this.indoor && this.truckSeg.id === this.seg.id && this.hasPersonalTruck()) {
+        this.pushPlayerOutOfTruck();
+      }
       if (COLLISIONS.player) this.collidePlayerSolids();
       p.x = clamp(p.x, A.x0, A.x1);
       p.y = clamp(p.y, A.y0, A.y1);
@@ -1887,7 +1915,7 @@
 
       const cands = [];
       if (!this.indoor) {
-        if (this.hasPersonalTruck()) {
+        if (this.hasPersonalTruck() && this.truckSeg.id === this.seg.id) {
           const d = this.doorWorld();
           cands.push({ id: 'truck-enter', label: 'Entrar no Caminhão', x: d.x, y: d.y, r: PLAYER.enterDist });
         }
@@ -1959,6 +1987,10 @@
         TC.ui.flash('Compre seu caminhão pessoal na loja do escritório.');
         return;
       }
+      if (this.truckSeg.id !== this.seg.id) {
+        TC.ui.flash('Seu caminhão está em ' + this.truckSeg.name + '.');
+        return;
+      }
       this.state = 'driving';
       this.p.setVisible(false);
       this.clearTarget();
@@ -1974,6 +2006,7 @@
       cam.fadeOut(220, 0, 0, 0);
       this.time.delayedCall(240, () => {
         this.indoor = true;
+        this.syncOutdoorVisibility();
         const slot = TC.multiplayer && TC.multiplayer.getSpawnIndex
           ? clamp(TC.multiplayer.getSpawnIndex(), 0, ROOM_SPAWNS.length - 1)
           : 0;
@@ -1996,6 +2029,7 @@
       cam.fadeOut(220, 0, 0, 0);
       this.time.delayedCall(240, () => {
         this.indoor = false;
+        this.syncOutdoorVisibility();
         this.p.setPosition(OFFICE_EXIT.x, OFFICE_EXIT.y);
         this.p.rotation = Math.PI / 2; // saiu olhando para a rua
         cam.setBackgroundColor('#1d2b20');
