@@ -3,308 +3,343 @@
    Mantém a lógica das Fases 1 a 3 (física Ackermann, controles, tap-to-move,
    escritório, missões, economia, botão contextual fixo) e adiciona:
    - cidade com saídas em CRUZ (norte, sul, oeste, leste)
-   - BR-116 Norte até a Nova Cidade (zona de construção)
-   - Estrada da Pedreira (oeste) e Estrada da Serraria (leste)
-   - tráfego de carros NPC nas BRs (traffic.js), com colisão e dano
-   Convenção: heading 0 = apontando para a direita (+x), y cresce para baixo.
+   - rodovia BR-116 com canteiro central, acostamento, defensas,
+     sítios rurais de terra, placas, marcos e pórticos
+   - Distrito Industrial (armazém central + porto seco)
+   - Nova Cidade (zona de construção / expansão)
+   - Pedreira (oeste) e Serraria (leste)
+   - transições suaves por portais entre as áreas
    ============================================================ */
 (function () {
   'use strict';
 
-  const TC = window.TC;
-  const CFG = TC.cfg;
-  const ART = TC.art;
-  const ART2 = TC.art2;
+  const TC = (window.TC = window.TC || {});
   const STORE = TC.store;
-  let DIFFICULTY_ID = 'easy';
-  let EXPANDED_MAP = false;
-  let ROAD_LENGTH_SCALE = 1;
-  let FARM_SITES = [];
+  const ART = TC.art;
+  const EXPANDED_MAP = !!TC.expandedMap;
 
-  /* ================= CONFIGURAÇÃO (ajuste aqui) ================= */
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const approach = (v, target, delta) =>
+    v < target ? Math.min(target, v + delta) : Math.max(target, v - delta);
 
-  // Desligue aqui se a colisão atrapalhar algum teste (não afeta a física)
-  const COLLISIONS = { truck: true, player: true };
+  const fmtTime = (s) => {
+    const n = Math.max(0, Math.ceil(s));
+    const m = Math.floor(n / 60);
+    const r = n % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  };
 
+  const fmtDist = (px) => {
+    const m = Math.round(px / 10);
+    return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : m + ' m';
+  };
+
+  /* ================= CONFIGURAÇÃO ================= */
+  const CFG = {
+    city: { w: 2400, h: 1800, roadW: 200, block: 420 },
+    br:   { w: 1600, h: 4800, roadX: 700, roadW: 200, medianW: 28, shoulderW: 28 },
+    yard: { w: 2200, h: 900 },
+    dist: { w: 1600, h: 1600 },
+    newc: { w: 1600, h: 1600 },
+    farm: { w: 1600, h: 1000 },
+  };
+
+  const FARM_SITES = [
+    { id: 'farm_n_west', br: 'br1', side: 'W', y: 1200, name: 'SÍTIO DO VALE', offsetX: -1950, offsetY: -500 },
+    { id: 'farm_n_east', br: 'br1', side: 'E', y: 2400, name: 'FAZENDA BOA VISTA', offsetX: 1600, offsetY: -500 },
+    { id: 'farm_s_west', br: 'br2', side: 'W', y: 1500, name: 'SÍTIO PEDRA BRANCA', offsetX: -1950, offsetY: -500 },
+    { id: 'farm_s_east', br: 'br2', side: 'E', y: 2900, name: 'FAZENDA SANTA RITA', offsetX: 1600, offsetY: -500 },
+  ];
+
+  const EXTRA_SEGMENTS = EXPANDED_MAP
+    ? {
+        br3: { id: 'br3', name: 'BR-116 · TRECHO SUL', sub: 'Rota de expansão ao sul', dead: 'Fim do trecho sul da BR-116.', padX: 260, padY: 160 },
+        port_west: { id: 'port_west', name: 'PORTO FLUVIAL OESTE', sub: 'Cais e docas de carga', dead: 'Cais fluvial no fim da linha oeste.', padX: 220, padY: 160 },
+        mining_city: { id: 'mining_city', name: 'VILA DA MINERAÇÃO', sub: 'Núcleo residencial e apoio', dead: 'Limite norte da Vila da Mineração.', padX: 220, padY: 160 },
+        timber_camp: { id: 'timber_camp', name: 'CAMPANHA MADEIREIRA', sub: 'Reflorestamento e toras', dead: 'Limite leste da Campanha Madeireira.', padX: 220, padY: 160 },
+        east_hub: { id: 'east_hub', name: 'POLO LOGÍSTICO LESTE', sub: 'Distribuição e pátio de cargas', dead: 'Fim do Polo Logístico Leste.', padX: 240, padY: 160 },
+      }
+    : {};
+
+  // Áreas conectadas em um mapa único ("espaço de mundo" sem sobreposição)
+  const SEGMENTS = {
+    city:     { id: 'city',     name: 'TRUCK CITY',          sub: 'Centro urbano e transportadora', ox: 0,     oy: 0,     w: CFG.city.w, h: CFG.city.h, padX: 260, padY: 200, dead: 'Fim da via urbana.' },
+    br1:      { id: 'br1',      name: 'BR-116 · TRECHO NORTE', sub: 'Rodovia federal · 100 km/h',     ox: 400,   oy: -5200, w: CFG.br.w,   h: CFG.br.h,   padX: 260, padY: 160, dead: 'Fim do trecho norte da BR-116.' },
+    br2:      { id: 'br2',      name: 'BR-116 · TRECHO SUL',   sub: 'Rodovia federal · 100 km/h',     ox: 400,   oy: 2200,  w: CFG.br.w,   h: CFG.br.h,   padX: 260, padY: 160, dead: 'Fim do trecho sul da BR-116.' },
+    district: { id: 'district', name: 'DISTRITO INDUSTRIAL',   sub: 'Armazém Central e Porto Seco',   ox: 400,   oy: -7200, w: CFG.dist.w, h: CFG.dist.h, padX: 220, padY: 160, dead: 'Perímetro do Distrito Industrial.' },
+    newcity:  { id: 'newcity',  name: 'NOVA CIDADE',           sub: 'Zona de construção e expansão',  ox: 400,   oy: 7400,  w: CFG.newc.w, h: CFG.newc.h, padX: 220, padY: 160, dead: 'Área em obras — sem saída adiante.' },
+    quarry:   { id: 'quarry',   name: 'PEDREIRA',              sub: 'Extração de brita e rocha',      ox: -2200, oy: 450,   w: CFG.yard.w, h: CFG.yard.h, padX: 220, padY: 160, dead: 'Frente de lavra — sem saída adiante.' },
+    sawmill:  { id: 'sawmill',  name: 'SERRARIA',              sub: 'Madeira e toras',                ox: 2400,  oy: 450,   w: CFG.yard.w, h: CFG.yard.h, padX: 220, padY: 160, dead: 'Pátio de toras — sem saída adiante.' },
+  };
+
+  if (EXPANDED_MAP) {
+    SEGMENTS.br3 = Object.assign({ ox: 400, oy: 9400, w: CFG.br.w, h: CFG.br.h }, EXTRA_SEGMENTS.br3);
+    SEGMENTS.port_west = Object.assign({ ox: -4800, oy: 450, w: CFG.yard.w, h: CFG.yard.h }, EXTRA_SEGMENTS.port_west);
+    SEGMENTS.mining_city = Object.assign({ ox: -2200, oy: -1350, w: CFG.newc.w, h: CFG.newc.h }, EXTRA_SEGMENTS.mining_city);
+    SEGMENTS.timber_camp = Object.assign({ ox: 5000, oy: 450, w: CFG.yard.w, h: CFG.yard.h }, EXTRA_SEGMENTS.timber_camp);
+    SEGMENTS.east_hub = Object.assign({ ox: 2800, oy: 2600, w: CFG.dist.w, h: CFG.dist.h }, EXTRA_SEGMENTS.east_hub);
+  }
+
+  FARM_SITES.forEach((site) => {
+    const parent = SEGMENTS[site.br];
+    SEGMENTS[site.id] = {
+      id: site.id,
+      name: site.name,
+      sub: 'Estrada de terra · ' + parent.name,
+      ox: parent.ox + site.offsetX,
+      oy: parent.oy + site.y + site.offsetY,
+      w: CFG.farm.w,
+      h: CFG.farm.h,
+      padX: 180,
+      padY: 140,
+      dead: 'Cerca do sítio — sem saída adiante.',
+      isFarm: true,
+      parentBr: site.br,
+      side: site.side,
+    };
+  });
+
+  function configureMapForDifficulty(difficultyId) {
+    const isEasy = difficultyId === 'easy';
+    // No modo fácil os trechos ficam mais curtos (senão a BR Norte invadiria a cidade
+    // e a Pedreira invadiria o lado oeste da cidade no espaço de mundo).
+    SEGMENTS.br1.h = isEasy ? CFG.br.h - 1200 : CFG.br.h;
+    SEGMENTS.quarry.w = isEasy ? CFG.yard.w - 400 : CFG.yard.w;
+
+    SEGMENTS.br1.oy = isEasy ? -4000 : -5200;
+    SEGMENTS.district.oy = isEasy ? -6000 : -7200;
+    SEGMENTS.br2.oy = isEasy ? 2000 : 2200;
+    SEGMENTS.newcity.oy = isEasy ? 7200 : 7400;
+    SEGMENTS.quarry.ox = isEasy ? -1800 : -2200;
+    SEGMENTS.sawmill.ox = isEasy ? 2400 : 2400;
+
+    if (EXPANDED_MAP) {
+      SEGMENTS.br3.oy = SEGMENTS.newcity.oy + CFG.newc.h + 400;
+      SEGMENTS.port_west.ox = SEGMENTS.quarry.ox - CFG.yard.w - 400;
+      SEGMENTS.mining_city.ox = SEGMENTS.quarry.ox;
+      SEGMENTS.mining_city.oy = SEGMENTS.quarry.oy - CFG.newc.h - 200;
+      SEGMENTS.timber_camp.ox = SEGMENTS.sawmill.ox + CFG.yard.w + 400;
+      SEGMENTS.east_hub.ox = SEGMENTS.sawmill.ox + 400;
+      SEGMENTS.east_hub.oy = SEGMENTS.sawmill.oy + CFG.yard.h + 1250;
+    }
+
+    FARM_SITES.forEach((site) => {
+      const parent = SEGMENTS[site.br];
+      const farm = SEGMENTS[site.id];
+      farm.ox = parent.ox + site.offsetX;
+      farm.oy = parent.oy + site.y + site.offsetY;
+    });
+  }
+
+  configureMapForDifficulty(TC.difficulty && TC.difficulty.id);
+
+  // Portais nas bordas: ao cruzar, o caminhão (ou jogador a pé) aparece na área destino.
+  // Os "arrive" que dependem do tamanho de um trecho usam getters para respeitar o modo de dificuldade.
+  const PORTALS = [
+    // Cidade <-> BR-116 Norte
+    { seg: 'city', edge: 'N', min: 1080, max: 1320, to: 'br1', arrive: { x: 800, get y() { return SEGMENTS.br1.h - 140; }, axis: 'x' }, spread: 70 },
+    { seg: 'br1',  edge: 'S', min: 680,  max: 920,  to: 'city', arrive: { x: 1200, y: 140, axis: 'x' }, spread: 70 },
+    // BR-116 Norte <-> Distrito Industrial
+    { seg: 'br1',      edge: 'N', min: 680, max: 920, to: 'district', arrive: { x: 800, y: CFG.dist.h - 140, axis: 'x' }, spread: 70 },
+    { seg: 'district', edge: 'S', min: 680, max: 920, to: 'br1',      arrive: { x: 800, y: 140, axis: 'x' }, spread: 70 },
+    // Cidade <-> BR-116 Sul
+    { seg: 'city', edge: 'S', min: 1080, max: 1320, to: 'br2', arrive: { x: 800, y: 140, axis: 'x' }, spread: 70 },
+    { seg: 'br2',  edge: 'N', min: 680,  max: 920,  to: 'city', arrive: { x: 1200, y: CFG.city.h - 140, axis: 'x' }, spread: 70 },
+    // BR-116 Sul <-> Nova Cidade (a entrada da Nova Cidade é pelo sul: o caminhão chega virado para o norte)
+    { seg: 'br2',     edge: 'S', min: 680, max: 920, to: 'newcity', arrive: { x: 800, y: CFG.newc.h - 140, axis: 'x', heading: -Math.PI / 2 }, spread: 70 },
+    { seg: 'newcity', edge: 'S', min: 680, max: 920, to: 'br2',     arrive: { x: 800, get y() { return SEGMENTS.br2.h - 140; }, axis: 'x', heading: -Math.PI / 2 }, spread: 70 },
+    // Cidade <-> Pedreira (Oeste)
+    { seg: 'city',   edge: 'W', min: 780, max: 1020, to: 'quarry', arrive: { get x() { return SEGMENTS.quarry.w - 140; }, y: 400, axis: 'y' }, spread: 70 },
+    { seg: 'quarry', edge: 'E', min: 280, max: 520,  to: 'city',   arrive: { x: 140, y: 900, axis: 'y' }, spread: 70 },
+    // Cidade <-> Serraria (Leste)
+    { seg: 'city',    edge: 'E', min: 780, max: 1020, to: 'sawmill', arrive: { x: 140, y: 400, axis: 'y' }, spread: 70 },
+    { seg: 'sawmill', edge: 'W', min: 280, max: 520,  to: 'city',    arrive: { x: CFG.city.w - 140, y: 900, axis: 'y' }, spread: 70 },
+  ];
+
+  if (EXPANDED_MAP) {
+    PORTALS.push(
+      { seg: 'newcity', edge: 'E', min: 680, max: 900, to: 'br3', arrive: { x: 800, y: 140, axis: 'x', heading: Math.PI / 2 }, spread: 60 },
+      { seg: 'br3', edge: 'N', min: 680, max: 920, to: 'newcity', arrive: { x: CFG.newc.w - 140, y: 790, axis: 'y', heading: Math.PI }, spread: 60 },
+      { seg: 'quarry', edge: 'W', min: 280, max: 520, to: 'port_west', arrive: { x: CFG.yard.w - 140, y: 400, axis: 'y', heading: Math.PI }, spread: 70 },
+      { seg: 'port_west', edge: 'E', min: 280, max: 520, to: 'quarry', arrive: { x: 140, y: 400, axis: 'y', heading: 0 }, spread: 70 },
+      // Pedreira <-> Vila da Mineração (estrada de acesso ao norte da Pedreira: x 160..440)
+      { seg: 'quarry', edge: 'N', min: 160, max: 440, to: 'mining_city', arrive: { x: 800, y: CFG.newc.h - 140, axis: 'x', heading: -Math.PI / 2 }, spread: 60 },
+      { seg: 'mining_city', edge: 'S', min: 680, max: 920, to: 'quarry', arrive: { x: 300, y: 240, axis: 'x', heading: Math.PI / 2 }, spread: 60 },
+      { seg: 'sawmill', edge: 'E', min: 280, max: 520, to: 'timber_camp', arrive: { x: 140, y: 400, axis: 'y', heading: 0 }, spread: 70 },
+      { seg: 'timber_camp', edge: 'W', min: 280, max: 520, to: 'sawmill', arrive: { x: CFG.yard.w - 140, y: 400, axis: 'y', heading: Math.PI }, spread: 70 },
+      // Serraria <-> Polo Logístico Leste (estrada de acesso ao sul da Serraria: x 560..760)
+      { seg: 'sawmill', edge: 'S', min: 520, max: 820, to: 'east_hub', arrive: { x: 800, y: 140, axis: 'x', heading: Math.PI / 2 }, spread: 60 },
+      { seg: 'east_hub', edge: 'N', min: 680, max: 920, to: 'sawmill', arrive: { x: 660, y: 540, axis: 'x', heading: -Math.PI / 2 }, spread: 60 }
+    );
+  }
+
+  FARM_SITES.forEach((site) => {
+    const isEast = site.side === 'E';
+    const farmDoorX = isEast ? 110 : CFG.farm.w - 110;
+    const farmDoorY = 470;
+    const brDoorX = isEast ? CFG.br.roadX + CFG.br.roadW + 90 : CFG.br.roadX - 90;
+
+    PORTALS.push({
+      seg: site.br,
+      edge: isEast ? 'E' : 'W',
+      min: site.y - 230,
+      max: site.y + 230,
+      to: site.id,
+      arrive: { x: farmDoorX, y: farmDoorY, axis: 'y', heading: isEast ? 0 : Math.PI },
+      spread: 60,
+    });
+
+    // Ao voltar para a rodovia o caminhão fica virado para a pista
+    PORTALS.push({
+      seg: site.id,
+      edge: isEast ? 'W' : 'E',
+      min: 350,
+      max: 650,
+      to: site.br,
+      arrive: { x: brDoorX, y: site.y, axis: 'y', heading: isEast ? Math.PI : 0 },
+      spread: 60,
+    });
+  });
+
+  // Direção de saída de cada borda (usada quando o jogador atravessa a pé)
+  const EDGE_HEADING = { N: -Math.PI / 2, S: Math.PI / 2, E: 0, W: Math.PI };
+
+  // Caminho mais curto entre áreas (para a seta apontar para a saída certa)
+  function nextHop(from, to) {
+    if (from === to) return null;
+    const adj = {};
+    PORTALS.forEach((p) => {
+      (adj[p.seg] = adj[p.seg] || []).push(p.to);
+    });
+    const q = [from];
+    const prev = { [from]: null };
+    while (q.length) {
+      const u = q.shift();
+      if (u === to) break;
+      (adj[u] || []).forEach((v) => {
+        if (!(v in prev)) { prev[v] = u; q.push(v); }
+      });
+    }
+    if (!(to in prev)) return null;
+    let cur = to;
+    while (prev[cur] && prev[cur] !== from) cur = prev[cur];
+    return cur;
+  }
+
+  function portalPoint(p) {
+    const s = SEGMENTS[p.seg];
+    const mid = (p.min + p.max) / 2;
+    if (p.edge === 'N') return { x: s.ox + mid, y: s.oy + 20 };
+    if (p.edge === 'S') return { x: s.ox + mid, y: s.oy + s.h - 20 };
+    if (p.edge === 'W') return { x: s.ox + 20, y: s.oy + mid };
+    return { x: s.ox + s.w - 20, y: s.oy + mid };
+  }
+
+  // Zonas de carga e entrega.
+  // IMPORTANTE: x/y das zonas são LOCAIS ao segmento; layoutZones() converte para coordenadas de mundo.
+  const ZONES = {
+    cargo:     { seg: 'city',     x: 1330, y: 1050, w: 190, h: 150, label: 'ZONA DE CARGA',       color: 0xf5b82e },
+    market:    { seg: 'city',     x: 1750, y: 1050, w: 190, h: 150, label: 'MERCADO MUNICIPAL',   color: 0x38bdf8 },
+    warehouse: { seg: 'district', x: 150,  y: 740,  w: 240, h: 160, label: 'ARMAZÉM CENTRAL',     color: 0x34d399 },
+    port:      { seg: 'district', x: 960,  y: 740,  w: 240, h: 160, label: 'PORTO SECO',          color: 0x60a5fa },
+    build:     { seg: 'newcity',  x: 920,  y: 900,  w: 240, h: 170, label: 'OBRA · NOVA CIDADE',  color: 0xf97316 },
+    quarry:    { seg: 'quarry',   x: 520,  y: 520,  w: 240, h: 160, label: 'PEDREIRA · BRITA',    color: 0xa78bfa },
+    sawmill:   { seg: 'sawmill',  x: 1320, y: 520,  w: 240, h: 160, label: 'SERRARIA · MADEIRA',  color: 0x4ade80 },
+  };
+
+  if (EXPANDED_MAP) {
+    ZONES.port_west = { seg: 'port_west', x: 560, y: 520, w: 240, h: 160, label: 'CAIS FLUVIAL OESTE', color: 0x38bdf8 };
+    ZONES.mining_city = { seg: 'mining_city', x: 920, y: 900, w: 240, h: 170, label: 'APOIO · MINERAÇÃO', color: 0xf59e0b };
+    ZONES.timber_camp = { seg: 'timber_camp', x: 560, y: 520, w: 240, h: 160, label: 'PÁTIO DE TORAS', color: 0x22c55e };
+    ZONES.east_hub = { seg: 'east_hub', x: 960, y: 740, w: 240, h: 160, label: 'POLO LOGÍSTICO LESTE', color: 0x60a5fa };
+  }
+
+  FARM_SITES.forEach((site) => {
+    ZONES[site.id] = {
+      seg: site.id,
+      x: 520,
+      y: 390,
+      w: 240,
+      h: 160,
+      label: site.name,
+      color: 0xa3e635,
+    };
+  });
+
+  const ZONE_KEYS = Object.keys(ZONES);
+
+  // Guarda a posição local original de cada zona
+  ZONE_KEYS.forEach((k) => {
+    ZONES[k].lx = ZONES[k].x;
+    ZONES[k].ly = ZONES[k].y;
+  });
+
+  // Converte as zonas (locais) para coordenadas de mundo, conforme a posição atual dos segmentos.
+  // Pode ser chamada várias vezes (sempre parte da posição local).
+  function layoutZones() {
+    ZONE_KEYS.forEach((k) => {
+      const z = ZONES[k];
+      const s = SEGMENTS[z.seg];
+      if (!s) return;
+      z.x = s.ox + z.lx;
+      z.y = s.oy + z.ly;
+    });
+  }
+
+  // Caminhão: física no eixo traseiro (modelo bicicleta); origem (0,0) = centro do veículo
   const TRUCK = {
-    // Geometria (pixels) - o centro do caminhão é a origem local
+    spawn: { x: 1090, y: 1120, heading: 0 },
+    wheelbase: 84,
+    rearToCenter: 14,
     halfL: 70,
     halfW: 27,
-    wheelbase: 90,
-    rearToCenter: 45,
-    door: { x: 40, y: -27 },
-
-    // Dinâmica (pixels e segundos) - os upgrades multiplicam estes valores
-    maxFwd: 280,
-    maxRev: 90,
-    accel: 110,
-    revAccel: 70,
-    brake: 380,
-    roll: 60,
-    drag: 0.2,
-
-    // Direção
-    steerLow: 0.62,
-    steerHigh: 0.22,
-    steerRate: 1.9,
-    steerReturn: 2.6,
-
-    exitMaxSpeed: 40,
-    spawn: { x: 700, y: 1000, heading: 0 },
+    maxFwd: 420,
+    maxRev: 150,
+    accel: 340,
+    brake: 520,
+    revAccel: 220,
+    roll: 45,
+    drag: 0.35,
+    steerLow: 0.56,
+    steerHigh: 0.24,
+    steerRate: 3.6,
+    steerReturn: 4.5,
+    exitMaxSpeed: 12,
+    door: { x: 36, y: -34 },
   };
   const TRUCK_RADIUS = Math.hypot(TRUCK.halfL, TRUCK.halfW);
 
-  const PLAYER = { radius: 11, speed: 210, enterDist: 70 };
-
-  const DWELL_TIME = 2;   // segundos parado na zona para carregar/descarregar
-  const ZONE_TOL = 10;    // tolerância (px) ao estacionar na zona
-
-  // Faixas da BR (x local): oeste = sentido sul (dir +1), leste = sentido norte (dir -1)
-  const LANES = [
-    { x: 456, dir: 1 }, { x: 552, dir: 1 },
-    { x: 648, dir: -1 }, { x: 744, dir: -1 },
-  ];
-
-  /* ----- Segmentos do mundo (ficam em regiões distantes da mesma cena) ----- */
-  const SEGMENTS = {
-    city: {
-      id: 'city', name: 'TRUCK CITY', sub: 'Centro da cidade',
-      ox: 0, oy: 0, w: CFG.city.w, h: CFG.city.h, padX: 0, padY: 0,
-      dead: 'Fim da via. Saídas: BR-116 (norte e sul), Pedreira (oeste) e Serraria (leste).',
-    },
-    br: {
-      id: 'br', name: 'BR-116 SUL', sub: 'Rodovia · sentido Distrito Industrial',
-      ox: 4000, oy: 0, w: CFG.br.w, h: CFG.br.h, padX: 800, padY: 0,
-      traffic: LANES, dead: 'Fim da pista.',
-    },
-    district: {
-      id: 'district', name: 'DISTRITO INDUSTRIAL', sub: 'Zona logística',
-      ox: 8000, oy: 0, w: CFG.district.w, h: CFG.district.h, padX: 600, padY: 400,
-      dead: 'Fim do pátio. A saída para a BR-116 fica ao norte.',
-    },
-    brn: {
-      id: 'brn', name: 'BR-116 NORTE', sub: 'Rodovia · sentido Nova Cidade',
-      ox: 12000, oy: 0, w: CFG.br.w, h: CFG.br.h, padX: 800, padY: 0,
-      traffic: LANES, dead: 'Fim da pista.',
-    },
-    newcity: {
-      id: 'newcity', name: 'NOVA CIDADE', sub: 'Zona de construção',
-      ox: 16000, oy: 0, w: 1600, h: 1600, padX: 600, padY: 400,
-      dead: 'Fim do canteiro. A saída para a BR-116 fica ao sul.',
-    },
-    quarry: {
-      id: 'quarry', name: 'ESTRADA DA PEDREIRA', sub: 'Estrada rural · sentido oeste',
-      ox: 20000, oy: 0, w: 2400, h: 800, padX: 500, padY: 300,
-      dead: 'Fim da estrada. A volta para a cidade fica a leste.',
-    },
-    sawmill: {
-      id: 'sawmill', name: 'ESTRADA DA SERRARIA', sub: 'Estrada rural · sentido leste',
-      ox: 24000, oy: 0, w: 2400, h: 800, padX: 500, padY: 300,
-      dead: 'Fim da estrada. A volta para a cidade fica a oeste.',
-    },
+  const PLAYER = {
+    radius: 13,
+    speed: 220,
+    enterDist: 56,
   };
-  /* ----- Portais de teleporte (coordenadas LOCAIS do segmento) -----
-     edge: borda do portal (N/S/E/W); min..max: trecho da borda (a rua);
-     arrive: chegada no segmento destino (axis = eixo da posição lateral preservada);
-     spread: quanto da posição lateral é preservada. */
-  const PORTALS = [
-    // cidade (cruz): sul, norte, oeste, leste
-    { seg: 'city', edge: 'S', min: 900,  max: 1100, to: 'br',      arrive: { x: 504,  y: 170,  axis: 'x' }, spread: 50 },
-    { seg: 'city', edge: 'S', min: 1600, max: 1760, to: 'br',      arrive: { x: 504,  y: 170,  axis: 'x' }, spread: 50 },
-    { seg: 'city', edge: 'N', min: 900,  max: 1100, to: 'brn',     arrive: { x: 696,  y: 4630, axis: 'x' }, spread: 40 },
-    { seg: 'city', edge: 'N', min: 1600, max: 1760, to: 'brn',     arrive: { x: 696,  y: 4630, axis: 'x' }, spread: 40 },
-    { seg: 'city', edge: 'W', min: 900,  max: 1100, to: 'quarry',  arrive: { x: 2230, y: 350,  axis: 'y' }, spread: 30 },
-    { seg: 'city', edge: 'E', min: 900,  max: 1100, to: 'sawmill', arrive: { x: 170,  y: 450,  axis: 'y' }, spread: 30 },
-    // BR-116 Sul <-> Distrito Industrial
-    { seg: 'br',       edge: 'N', min: 344, max: 856, to: 'city',     arrive: { x: 1050, y: 1830, axis: 'x' }, spread: 40 },
-    { seg: 'br',       edge: 'S', min: 344, max: 856, to: 'district', arrive: { x: 750,  y: 170,  axis: 'x' }, spread: 40 },
-    { seg: 'district', edge: 'N', min: 700, max: 900, to: 'br',       arrive: { x: 696,  y: 4630, axis: 'x' }, spread: 50 },
-    // BR-116 Norte <-> Nova Cidade
-    { seg: 'brn',     edge: 'S', min: 344, max: 856, to: 'city',    arrive: { x: 950, y: 170,  axis: 'x' }, spread: 40 },
-    { seg: 'brn',     edge: 'N', min: 344, max: 856, to: 'newcity', arrive: { x: 850, y: 1430, axis: 'x' }, spread: 40 },
-    { seg: 'newcity', edge: 'S', min: 700, max: 900, to: 'brn',     arrive: { x: 504, y: 170,  axis: 'x' }, spread: 50 },
-    // estradas rurais -> cidade
-    { seg: 'quarry',  edge: 'E', min: 300, max: 500, to: 'city', arrive: { x: 170,  y: 1030, axis: 'y' }, spread: 30 },
-    { seg: 'sawmill', edge: 'W', min: 300, max: 500, to: 'city', arrive: { x: 1830, y: 970,  axis: 'y' }, spread: 30 },
-  ];
-  /* ----- Zonas de carga/entrega (coordenadas absolutas do mundo) ----- */
-  const ZONES = {
-    cargo:     { seg: 'city',     x: 1180,                         y: 1110, w: 300, h: 170, color: 0xffd400, label: 'ZONA DE CARGA' },
-    work:      { seg: 'city',     x: 180,                          y: 720,  w: 300, h: 170, color: 0x2f7df6, label: 'ZONA DE OBRA' },
-    warehouse: { seg: 'district', x: SEGMENTS.district.ox + 200,   y: 720,  w: 300, h: 170, color: 0xff8a3d, label: 'ARMAZÉM CENTRAL' },
-    port:      { seg: 'district', x: SEGMENTS.district.ox + 1000,  y: 720,  w: 300, h: 170, color: 0x1abc9c, label: 'PORTO SECO' },
-    build:     { seg: 'newcity',  x: SEGMENTS.newcity.ox + 980,    y: 520,  w: 300, h: 170, color: 0xff5a5f, label: 'ZONA DE CONSTRUÇÃO' },
-    quarry:    { seg: 'quarry',   x: SEGMENTS.quarry.ox + 200,     y: 520,  w: 300, h: 170, color: 0x9b59b6, label: 'PEDREIRA' },
-    sawmill:   { seg: 'sawmill',  x: SEGMENTS.sawmill.ox + 1900,   y: 520,  w: 300, h: 170, color: 0x2ecc71, label: 'SERRARIA' },
-  };
-  let ZONE_KEYS = Object.keys(ZONES);
 
-  function configureMapForDifficulty(id) {
-    DIFFICULTY_ID = id === 'medium' || id === 'hard' ? id : 'easy';
-    EXPANDED_MAP = DIFFICULTY_ID !== 'easy';
-    ROAD_LENGTH_SCALE = DIFFICULTY_ID === 'hard' ? 2 : DIFFICULTY_ID === 'medium' ? 1.5 : 1;
-    FARM_SITES = [];
+  // Prédio da transportadora (na quadra sul-oeste da cidade) e sala interna
+  const OFFICE = { x: 530, y: 1050, w: 240, h: 160 };
+  const OFFICE_DOOR = { x: OFFICE.x + OFFICE.w / 2, y: OFFICE.y + OFFICE.h + 10, r: 44 };
+  const OFFICE_EXIT = { x: OFFICE_DOOR.x, y: OFFICE_DOOR.y + 24 };
 
-    // Easy mantém as dimensões clássicas. Nas expansões, apenas comprimentos
-    // lineares das rotas são ampliados; a cidade central não é redimensionada.
-    SEGMENTS.br.h = CFG.br.h * ROAD_LENGTH_SCALE;
-    SEGMENTS.brn.h = CFG.br.h * ROAD_LENGTH_SCALE;
-    SEGMENTS.quarry.w = 2400 * ROAD_LENGTH_SCALE;
-    SEGMENTS.sawmill.w = 2400 * ROAD_LENGTH_SCALE;
-    SEGMENTS.newcity.h = 1600;
-    ZONES.build.y = 520;
-    ZONES.build.h = 170;
-
-    // Entradas nas extremidades das BRs acompanham o comprimento ampliado.
-    PORTALS.forEach((p) => {
-      if (p.seg === 'district' && p.to === 'br') p.arrive.y = SEGMENTS.br.h - 170;
-      if (p.seg === 'city' && p.to === 'brn') p.arrive.y = SEGMENTS.brn.h - 170;
-    });
-
-    for (let i = PORTALS.length - 1; i >= 0; i--) {
-      if (PORTALS[i].seg.indexOf('farm_') === 0 || PORTALS[i].to.indexOf('farm_') === 0) PORTALS.splice(i, 1);
-    }
-
-    Object.keys(SEGMENTS).forEach((key) => {
-      if (key.indexOf('farm_') === 0) delete SEGMENTS[key];
-    });
-    Object.keys(ZONES).forEach((key) => {
-      if (key.indexOf('farm_') === 0) delete ZONES[key];
-    });
-    ZONE_KEYS = Object.keys(ZONES);
-
-    if (!EXPANDED_MAP) return;
-
-    const baseY = [1600, 3200];
-    const northY = [1800, 4200];
-    const sites = [
-      { id: 'farm_south_east', name: 'SÍTIO CAMPO VERDE', br: 'br', side: 'E', y: baseY[0] * ROAD_LENGTH_SCALE, ox: 32000, oy: 0 },
-      { id: 'farm_south_west', name: 'SÍTIO DO RIACHO', br: 'br', side: 'W', y: baseY[1] * ROAD_LENGTH_SCALE, ox: 34000, oy: 1600 },
-      { id: 'farm_north_west', name: 'SÍTIO ALTO DA SERRA', br: 'brn', side: 'W', y: northY[0] * ROAD_LENGTH_SCALE, ox: 36000, oy: 0 },
-      { id: 'farm_north_east', name: 'SÍTIO NOVO HORIZONTE', br: 'brn', side: 'E', y: northY[1] * ROAD_LENGTH_SCALE, ox: 38000, oy: 1600 },
-    ];
-    FARM_SITES = sites;
-
-    sites.forEach((site) => {
-      SEGMENTS[site.id] = {
-        id: site.id, name: site.name, sub: 'Estrada rural de terra',
-        ox: site.ox, oy: site.oy, w: 1600, h: 1000, padX: 500, padY: 300,
-        dead: 'Fim do sítio. Retorne pela estrada de terra até a BR-116.',
-      };
-      ZONES[site.id] = {
-        seg: site.id, x: site.ox + 980, y: site.oy + 620, w: 300, h: 170,
-        color: 0xd6a75d, label: 'SÍTIO',
-      };
-
-      const brSide = site.side === 'E' ? 'E' : 'W';
-      const lane = brSide === 'E' ? LANES[2] : LANES[1];
-      const brHeading = lane.dir * Math.PI / 2;
-      const farmHeading = brSide === 'E' ? 0 : Math.PI;
-
-      PORTALS.push({
-        seg: site.br, edge: brSide,
-        min: site.y - 160, max: site.y + 160,
-        to: site.id,
-        arrive: { x: brSide === 'E' ? 260 : 1340, y: 500, heading: farmHeading, axis: 'y' },
-        spread: 70,
-      });
-      PORTALS.push({
-        seg: site.id, edge: brSide === 'E' ? 'W' : 'E',
-        min: 350, max: 650,
-        to: site.br,
-        arrive: { x: lane.x, y: site.y, heading: brHeading, axis: 'y' },
-        spread: 70,
-      });
-    });
-    ZONE_KEYS = Object.keys(ZONES);
-  }
-
-  /* ----- Escritório e sala interna ----- */
-  const OFFICE = CFG.office;
-  const OFFICE_DOOR = { x: 1350, y: 792, r: 72 };   // ponto de interação em frente à porta
-  const OFFICE_EXIT = { x: 1350, y: 812 };           // onde o jogador aparece ao sair
-
-  const ROOM = CFG.room;
-  const ROOM_WALK = { x0: ROOM.x + 26, y0: ROOM.y + 100, x1: ROOM.x + ROOM.w - 26, y1: ROOM.y + ROOM.h - 26 };
+  const ROOM = { x: 6000, y: 6000, w: 800, h: 560 };
+  const ROOM_WALK = { x0: ROOM.x + 36, y0: ROOM.y + 96, x1: ROOM.x + ROOM.w - 36, y1: ROOM.y + ROOM.h - 36 };
   const ROOM_SPAWNS = [
-    { x: ROOM.x + 340, y: ROOM.y + 260 },
-    { x: ROOM.x + 400, y: ROOM.y + 260 },
-    { x: ROOM.x + 460, y: ROOM.y + 260 },
+    { x: ROOM.x + 400, y: ROOM.y + ROOM.h - 70 },
+    { x: ROOM.x + 320, y: ROOM.y + ROOM.h - 70 },
+    { x: ROOM.x + 480, y: ROOM.y + ROOM.h - 70 },
+    { x: ROOM.x + 240, y: ROOM.y + ROOM.h - 70 },
   ];
-  const OFFICE_TRUCK_SPAWNS = [
-    { x: 1200, y: 930, heading: -Math.PI / 2 },
-    { x: 1350, y: 930, heading: -Math.PI / 2 },
-    { x: 1500, y: 930, heading: -Math.PI / 2 },
-  ];
-  const ROOM_EXIT = { x: ROOM.x + 400, y: ROOM.y + 515, r: 64 };
-  const ROOM_PC = { x: ROOM.x + 570, y: ROOM.y + 222, r: 76 };
+  const ROOM_EXIT = { x: ROOM.x + 400, y: ROOM.y + ROOM.h - 46, r: 46 };
+  const ROOM_PC = { x: ROOM.x + 570, y: ROOM.y + 215, r: 54 };
 
-  // (a árvore que ficava sobre a rua de saída leste foi removida)
-  const TREES = [
-    [120, 120], [310, 80], [520, 150], [730, 100], [210, 205],
-    [110, 570], [300, 620], [520, 560], [720, 640], [640, 790], [90, 790],
-    [1210, 100], [1370, 70], [1500, 160], [1290, 200], [1190, 220],
-    [1200, 1400], [1420, 1480], [1280, 1650], [1500, 1780], [1180, 1880], [1380, 1900],
-    [150, 1280], [400, 1400], [700, 1320], [260, 1650], [520, 1850], [800, 1600], [100, 1900], [460, 1940],
-    [1880, 180], [1920, 640], [1900, 1300], [1850, 1700], [1930, 1900],
-    [1170, 835], [1530, 835],
-  ];
+  const DWELL_TIME = 1.6;
+  const ZONE_TOL = 14;
+  const COLLISIONS = { truck: true, player: true };
 
-  /* ================= HELPERS ================= */
-  const clamp = Phaser.Math.Clamp;
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const approach = (v, target, step) => (v < target ? Math.min(v + step, target) : Math.max(v - step, target));
-
-  // Converte um ponto local do caminhão para coordenadas do mundo
   function toWorld(t, lx, ly) {
     const cos = Math.cos(t.heading);
     const sin = Math.sin(t.heading);
     return { x: t.cx + lx * cos - ly * sin, y: t.cy + lx * sin + ly * cos };
-  }
-
-  function fmtTime(sec) {
-    sec = Math.max(0, Math.ceil(sec));
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return m + ':' + (s < 10 ? '0' : '') + s;
-  }
-
-  // 4 px = 1 m (só para exibição)
-  function fmtDist(px) {
-    const m = px / 4;
-    if (m >= 1000) return (m / 1000).toFixed(1).replace('.', ',') + ' km';
-    return Math.max(10, Math.round(m / 10) * 10) + ' m';
-  }
-
-  // Ponto central da borda de um portal (em coordenadas do mundo)
-  function portalPoint(p) {
-    const s = SEGMENTS[p.seg];
-    const mid = (p.min + p.max) / 2;
-    if (p.edge === 'S') return { x: s.ox + mid, y: s.oy + s.h };
-    if (p.edge === 'N') return { x: s.ox + mid, y: s.oy };
-    if (p.edge === 'E') return { x: s.ox + s.w, y: s.oy + mid };
-    return { x: s.ox, y: s.oy + mid };
-  }
-
-  // Próximo segmento no caminho de "from" até "to" (busca em largura)
-  function nextHop(from, to) {
-    if (from === to) return null;
-    const queue = [[from]];
-    const seen = {};
-    seen[from] = true;
-    while (queue.length) {
-      const path = queue.shift();
-      const last = path[path.length - 1];
-      for (let i = 0; i < PORTALS.length; i++) {
-        const p = PORTALS[i];
-        if (p.seg !== last || seen[p.to]) continue;
-        const np = path.concat(p.to);
-        if (p.to === to) return np[1];
-        seen[p.to] = true;
-        queue.push(np);
-      }
-    }
-    return null;
   }
 
   /* ================= CENA PRINCIPAL ================= */
@@ -313,417 +348,462 @@
       super('World');
     }
 
-    create() {
+    init() {
       this.seg = SEGMENTS.city;
-      if (this.isSharedTruckMode()) {
-        TC.multiplayer.releaseTruck({
-          seg: this.seg.id,
-          cx: t.cx,
-          cy: t.cy,
-          rx: t.rx,
-          ry: t.ry,
-          heading: t.heading,
-          speed: 0,
-          steer: 0,
-          brakeLights: false,
-        });
-      }
-      this.state = 'foot';      // 'driving' | 'foot'
-      this.indoor = true;       // a pé dentro do escritório?
-      this.uiOpen = false;      // computador aberto?
-      this.busy = false;        // fade de entrada/saída do prédio?
-      this.teleporting = false; // fade de teleporte entre áreas?
+      this.indoor = false;
+      this.state = 'driving';
+      this.uiOpen = false;
+      this.busy = false;
+      this.teleporting = false;
+      this.portalCooldown = 0;
+      this.noticeCooldown = 0;
+      this.hitCooldown = 0;
+      this.dwell = 0;
       this.target = null;
       this.stuckTime = 0;
       this.interaction = null;
       this.zoneInside = {};
       this.zoneGfx = {};
-      this.solids = {
-        city: [], br: [], district: [], brn: [], newcity: [], quarry: [], sawmill: [],
-        farm_south_east: [], farm_south_west: [],
-        farm_north_west: [], farm_north_east: [],
-      };
-      this.inSolids = [];
-      this.portalCooldown = 0;
-      this.noticeCooldown = 0;
-      this.hitCooldown = 0;
-      this.dwell = 0;
+      this.beaconKey = null;
       this.paintKey = null;
       this.cargoKey = null;
-      this.beaconKey = undefined;
-      // obstáculos móveis para os carros NPC frearem (caminhão e, a pé, o jogador)
-      this.blockers = [{ x: 0, y: 0, r: 72, hw: 40 }, { x: 0, y: 0, r: 14, hw: 14 }];
+      this.playerColor = null;
+      this.solids = {};
+      Object.keys(SEGMENTS).forEach((k) => { this.solids[k] = []; });
+      this.inSolids = [];
+    }
 
-      this.buildTextures();
-      this.traffic = TC.createTraffic(this);
+    create() {
+      // Zonas em coordenadas de mundo (depois da dificuldade já estar aplicada)
+      layoutZones();
 
+      ART.createTextures(this);
+
+      // Constrói todas as áreas uma única vez
       this.buildCity();
-      this.buildHighway(SEGMENTS.br, {
-        seed: 99,
-        gantries: [[700, 'DISTRITO INDUSTRIAL ▼ 3 km'], [2400, 'DISTRITO INDUSTRIAL ▼ 1,5 km'], [4000, 'DISTRITO INDUSTRIAL ▼ 500 m']],
-        backText: 'TRUCK CITY ▲', backY: 1500,
-      });
-      this.buildDistrict();
-      this.buildHighway(SEGMENTS.brn, {
-        seed: 123,
-        gantries: [[4000, 'NOVA CIDADE ▲ 3 km'], [2400, 'NOVA CIDADE ▲ 1,5 km'], [700, 'NOVA CIDADE ▲ 500 m']],
-        backText: 'TRUCK CITY ▼', backY: 3300,
-      });
-      if (EXPANDED_MAP) {
-        FARM_SITES.forEach((site) => {
-          this.buildFarmEntrance(SEGMENTS[site.br], site.y, site.side, site.name);
-          this.buildFarm(SEGMENTS[site.id]);
-        });
-      }
-      this.buildNewCity();
+      this.buildBR(SEGMENTS.br1, false);
+      this.buildBR(SEGMENTS.br2, true);
+      this.buildDistrict(SEGMENTS.district);
+      this.buildNewCity(SEGMENTS.newcity, { zone: 'build', eastRoad: EXPANDED_MAP });
       this.buildYard(SEGMENTS.quarry, {
-        ground: 'tex-dirt', deadWest: true, prop: 'tex-quarry', propX: 80,
-        zone: 'quarry', sign: 'PEDREIRA SÃO JORGE', openWest: EXPANDED_MAP,
+        ground: 'tex-dirt', prop: 'tex-quarry', propX: EXPANDED_MAP ? 520 : 160,
+        sign: 'PEDREIRA · BRITA E ROCHA', zone: 'quarry', trees: false, deadWest: true, openWest: true,
+        northRoad: EXPANDED_MAP ? { x0: 160, x1: 440 } : null,
       });
       this.buildYard(SEGMENTS.sawmill, {
-        ground: 'tex-grass', deadWest: false, prop: 'tex-sawmill', propX: 1620,
-        zone: 'sawmill', sign: 'SERRARIA PINHEIRO', trees: true,
+        ground: 'tex-grass', prop: 'tex-sawmill', propX: 1340,
+        sign: 'SERRARIA · MADEIRA', zone: 'sawmill', trees: true, deadWest: false, openEast: true,
+        southRoad: EXPANDED_MAP ? { x0: 560, x1: 760 } : null,
+      });
+      if (EXPANDED_MAP) {
+        this.buildBR(SEGMENTS.br3, true);
+        this.buildYard(SEGMENTS.port_west, {
+          ground: 'tex-concrete', prop: 'tex-warehouse', propX: 220,
+          sign: 'CAIS FLUVIAL · CARGAS', zone: 'port_west', trees: false, deadWest: true, openWest: false,
+        });
+        this.buildNewCity(SEGMENTS.mining_city, {
+          zone: 'mining_city',
+          title: 'VILA DA MINERAÇÃO\nEM EXPANSÃO',
+          sign: '▼ PEDREIRA',
+          eastRoad: false,
+        });
+        this.buildYard(SEGMENTS.timber_camp, {
+          ground: 'tex-grass', prop: 'tex-sawmill', propX: 240,
+          sign: 'CAMPANHA MADEIREIRA', zone: 'timber_camp', trees: true, deadWest: false, openEast: false,
+        });
+        this.buildDistrict(SEGMENTS.east_hub, {
+          zones: ['east_hub'],
+          whLabel: 'ARMAZÉM LESTE',
+          logLabel: 'GALPÃO DE DISTRIBUIÇÃO',
+          sign: 'POLO LOGÍSTICO ▸',
+          seed: 6,
+        });
+      }
+      FARM_SITES.forEach((site) => {
+        const farm = SEGMENTS[site.id];
+        this.buildFarmEntrance(SEGMENTS[site.br], site.y, site.side, site.name);
+        this.buildFarm(farm);
       });
       this.buildIndoor();
 
       this.createTruck();
       this.createPlayer();
-      this.startAtOffice();
       this.createBeacon();
       this.createInput();
-      this.refreshTruckLook();
+
+      // Tráfego NPC nas áreas com ruas
+      this.traffic = new TC.Traffic(this, SEGMENTS);
+      this.blockers = [{ x: this.truck.cx, y: this.truck.cy, r: TRUCK_RADIUS }, { x: 0, y: 0, r: PLAYER.radius }];
 
       const cam = this.cameras.main;
-      this.applyBounds();
-      if (this.indoor) {
-        cam.removeBounds();
-        cam.setBackgroundColor('#0d1117');
-      }
-      this.applyZoom();
-      cam.startFollow(this.p, true, 0.08, 0.08);
-      cam.centerOn(this.p.x, this.p.y);
+      this.setSegment(SEGMENTS.city);
+      this.refreshTruckLook();
+      this.syncVisuals();
+      cam.centerOn(this.truck.cx, this.truck.cy);
+      cam.startFollow(this.truckView, true, 0.08, 0.08);
+      cam.fadeIn(350, 0, 0, 0);
 
-      this.scale.on('resize', this.applyZoom, this);
-      this.applyZoom();
+      this.scale.on('resize', () => {
+        this.applyZoom();
+        if (!this.indoor) this.applyBounds();
+      });
 
-      // Liga/desliga o botão contextual após cada frame renderizado
-      this.events.on(Phaser.Scenes.Events.RENDER, this.positionAction, this);
-
-      TC.ui.setDriving(false);
+      TC.ui.setDriving(true);
       TC.ui.banner(this.seg.name, this.seg.sub);
     }
 
-    /* ---------------- CÂMERA ---------------- */
+    hasPersonalTruck() {
+      return !STORE.data || STORE.data.hasTruck !== false;
+    }
+
+    isSharedTruckMode() {
+      return !!(TC.multiplayer && TC.multiplayer.isSharedTruck && TC.multiplayer.isSharedTruck());
+    }
+
+    applySharedTruckSnapshot(st) {
+      const t = this.truck;
+      // As coordenadas são sempre copiadas (cada segmento tem seu próprio espaço de mundo,
+      // então o caminhão remoto em outra área continua consistente quando você chegar lá).
+      t.seg = st.seg || this.seg.id;
+      t.cx = typeof st.cx === 'number' ? st.cx : t.cx;
+      t.cy = typeof st.cy === 'number' ? st.cy : t.cy;
+      t.heading = typeof st.heading === 'number' ? st.heading : t.heading;
+      t.rx = typeof st.rx === 'number' ? st.rx : (t.cx - Math.cos(t.heading) * TRUCK.rearToCenter);
+      t.ry = typeof st.ry === 'number' ? st.ry : (t.cy - Math.sin(t.heading) * TRUCK.rearToCenter);
+      t.speed = typeof st.speed === 'number' ? st.speed : 0;
+      t.steer = typeof st.steer === 'number' ? st.steer : 0;
+      t.brakeLights = !!st.brakeLights;
+      if (st.paint && STORE.data && STORE.data.paint !== st.paint) {
+        STORE.data.paint = st.paint;
+      }
+      if (typeof st.condition === 'number' && STORE.data) {
+        STORE.data.condition = st.condition;
+      }
+    }
+
+    // Zoom responsivo: mantém a mesma área visível no celular e no computador
+    applyZoom() {
+      const base = Math.min(this.scale.width / 1180, this.scale.height / 740);
+      const factor = this.indoor ? 1.18 : 1;
+      this.cameras.main.setZoom(clamp(base * factor, 0.55, 1.35));
+    }
+
+    // Limites da câmera incluem margem extra (padX/padY) para nunca mostrar o vazio fora do mapa
     applyBounds() {
       const s = this.seg;
       this.cameras.main.setBounds(s.ox - s.padX, s.oy - s.padY, s.w + 2 * s.padX, s.h + 2 * s.padY);
     }
 
-    applyZoom() {
-      const cam = this.cameras.main;
-      const w = this.scale.width;
-      const h = this.scale.height;
-      if (this.indoor) {
-        // sala interna: câmera fixa, centralizada, enquadrando o cômodo inteiro
-        const z = clamp(Math.min(w / (ROOM.w + 80), h / (ROOM.h + 80)), 0.35, 1.4);
-        cam.setZoom(z);
-        cam.centerOn(ROOM.x + ROOM.w / 2, ROOM.y + ROOM.h / 2);
-      } else {
-        cam.setZoom(clamp(Math.min(w, h) / 620, 0.7, 1.2));
-      }
-    }
-
-    startAtOffice() {
-      const slot = TC.multiplayer && TC.multiplayer.getSpawnIndex
-        ? clamp(TC.multiplayer.getSpawnIndex(), 0, ROOM_SPAWNS.length - 1)
-        : 0;
-      const roomSpawn = ROOM_SPAWNS[slot];
-      const truckSpawn = OFFICE_TRUCK_SPAWNS[slot];
-      this.p.setPosition(roomSpawn.x, roomSpawn.y).setVisible(true);
-      this.p.rotation = -Math.PI / 2;
-      this.truck.seg = 'city';
-      this.truck.heading = truckSpawn.heading;
-      this.truck.speed = 0;
-      this.truck.steer = 0;
-      this.truck.cx = truckSpawn.x;
-      this.truck.cy = truckSpawn.y;
-      this.truck.rx = truckSpawn.x - Math.cos(truckSpawn.heading) * TRUCK.rearToCenter;
-      this.truck.ry = truckSpawn.y - Math.sin(truckSpawn.heading) * TRUCK.rearToCenter;
-      this.truckView.setPosition(truckSpawn.x, truckSpawn.y).setRotation(truckSpawn.heading);
-    }
-
-    hasPersonalTruck() {
-      return !TC.multiplayer || !TC.multiplayer.hasPersonalTruck || TC.multiplayer.hasPersonalTruck();
-    }
-
-    isSharedTruckMode() {
-      return !!(TC.multiplayer && TC.multiplayer.isSharedTruckMode && TC.multiplayer.isSharedTruckMode());
-    }
-
-    applySharedTruckSnapshot(st) {
-      if (!st || !this.truck) return;
-      const t = this.truck;
-      t.seg = st.seg || t.seg || 'city';
-      if (typeof st.cx === 'number') t.cx = st.cx;
-      if (typeof st.cy === 'number') t.cy = st.cy;
-      if (typeof st.rx === 'number') t.rx = st.rx;
-      if (typeof st.ry === 'number') t.ry = st.ry;
-      if (typeof st.heading === 'number') t.heading = st.heading;
-      if (typeof st.speed === 'number') t.speed = st.speed;
-      if (typeof st.steer === 'number') t.steer = st.steer;
-      t.brakeLights = !!st.brakeLights;
-      if (st.paint && STORE.data && this.state !== 'driving') {
-        STORE.data.paint = st.paint;
-      }
-      if (typeof st.condition === 'number' && STORE.data && this.state !== 'driving') {
-        STORE.data.condition = st.condition;
-      }
-    }
-
+    // Troca a área ATUAL da câmera/jogador. Não mexe no segmento do caminhão
+    // (quem move o caminhão de área é startTeleport, ou o snapshot do multiplayer).
     setSegment(seg) {
       this.seg = seg;
-      this.traffic.setSegment(seg);
+      this.indoor = false;
       this.applyBounds();
       this.applyZoom();
-    }
-
-    /* ---------------- TEXTURAS ---------------- */
-    makeTexture(key, w, h, drawFn) {
-      if (this.textures.exists(key)) return;
-      const g = this.make.graphics({ x: 0, y: 0, add: false });
-      drawFn(g);
-      g.generateTexture(key, w, h);
-      g.destroy();
-    }
-
-    buildTextures() {
-      this.makeTexture('tex-ground', CFG.city.w, CFG.city.h, ART.drawGround);
-      this.makeTexture('tex-office', 390, 320, ART.drawOfficeTexture);
-      this.makeTexture('tex-tree', 72, 72, ART.drawTree);
-      this.makeTexture('tex-room', ROOM.w, ROOM.h, ART.drawRoom);
-      this.makeTexture('tex-grass', 128, 128, ART.drawGrassTile);
-      this.makeTexture('tex-asphalt', 128, 128, ART.drawAsphaltTile);
-      this.makeTexture('tex-concrete', 128, 128, ART.drawConcreteTile);
-      this.makeTexture('tex-hwy', 512, 256, ART.drawHighwayTile);
-      this.makeTexture('tex-rail', 16, 128, ART.drawRailTile);
-      this.makeTexture('tex-warehouse', 440, 280, ART.drawWarehouse);
-      // Fase 4A
-      this.makeTexture('tex-dirt', 128, 128, ART2.drawDirtTile);
-      this.makeTexture('tex-site', 640, 420, ART2.drawSite);
-      this.makeTexture('tex-crane', 220, 220, ART2.drawCrane);
-      this.makeTexture('tex-quarry', 700, 280, ART2.drawQuarry);
-      this.makeTexture('tex-sawmill', 700, 280, ART2.drawSawmill);
+      this.setBeacon(this.beaconKey);
     }
 
     addSolid(list, x, y, w, h) {
-      list.push({ x: x, y: y, w: w, h: h, cx: x + w / 2, cy: y + h / 2, r: Math.hypot(w, h) / 2 });
+      list.push({ x, y, w, h, cx: x + w / 2, cy: y + h / 2, r: Math.hypot(w, h) / 2 });
     }
 
     addSign(x, y, text, bg) {
-      return this.add
+      this.add
         .text(x, y, text, {
-          fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
-          backgroundColor: bg || '#0b6b3a', padding: { x: 8, y: 5 },
+          fontFamily: 'monospace',
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#ffffff',
+          backgroundColor: bg || '#1d4ed8',
+          padding: { x: 8, y: 4 },
         })
         .setOrigin(0.5)
-        .setDepth(6);
-    }
-
-    /* ---------------- CIDADE ---------------- */
-    buildCity() {
-      const sol = this.solids.city;
-      this.add.image(0, 0, 'tex-ground').setOrigin(0).setDepth(0);
-
-      this.makeZone('cargo');
-      this.makeZone('work');
-      this.buildCityExits();
-
-      // prédio do escritório
-      this.add.image(OFFICE.x - 10, OFFICE.y - 20, 'tex-office').setOrigin(0).setDepth(4);
-      this.add
-        .text(OFFICE.x + OFFICE.w / 2, OFFICE.y + 80, 'TRUCK CITY', {
-          fontFamily: 'monospace', fontSize: '30px', fontStyle: 'bold',
-          color: '#e6eef9', stroke: '#2c3a4d', strokeThickness: 4,
-        })
-        .setOrigin(0.5).setDepth(5).setAlpha(0.92);
-      this.add
-        .text(OFFICE.x + OFFICE.w / 2, OFFICE.y + 112, 'LOGÍSTICA & OBRAS', {
-          fontFamily: 'monospace', fontSize: '13px', color: '#c9d6e8',
-        })
-        .setOrigin(0.5).setDepth(5).setAlpha(0.9);
-
-      this.addSolid(sol, OFFICE.x, OFFICE.y, OFFICE.w, OFFICE.h);
-      CFG.hedges.forEach((h) => this.addSolid(sol, h.x, h.y, h.w, h.h));
-
-      // árvores (copa acima do caminhão, tronco sólido)
-      TREES.filter((p) => !(EXPANDED_MAP && p[0] === 1900 && p[1] === 1300)).forEach((p) => {
-        this.add.image(p[0], p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        this.addSolid(sol, p[0] - 17, p[1] - 17, 34, 34);
-      });
-    }
-
-    // Marcações e placas das saídas norte, oeste e leste (a sul já vem na textura)
-    buildCityExits() {
-      const g = this.add.graphics().setDepth(1.5);
-
-      // seta apontando para o ângulo "a" (triângulo + haste: formas convexas)
-      const arrow = (cx, cy, a) => {
-        const rot = (x, y) => new Phaser.Geom.Point(cx + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a));
-        g.fillStyle(0xffffff, 0.85);
-        g.fillPoints([rot(30, 0), rot(4, -24), rot(4, 24)], true);
-        g.fillPoints([rot(4, -8), rot(-26, -8), rot(-26, 8), rot(4, 8)], true);
-      };
-
-      // norte: pistas V1 e V2 (sentido norte = metade leste da via)
-      [[1000, 100, 1050], [1680, 80, 1720]].forEach((r) => {
-        g.fillStyle(0xffd400, 0.55);
-        g.fillRect(r[0] - r[1], 66, r[1] * 2, 6);
-        arrow(r[2], 250, -Math.PI / 2);
-        arrow(r[2], 170, -Math.PI / 2);
-      });
-      // oeste: pista H1 (sentido oeste = metade norte da via)
-      g.fillStyle(0xffd400, 0.55);
-      g.fillRect(66, 900, 6, 200);
-      arrow(260, 950, Math.PI);
-      arrow(180, 950, Math.PI);
-      // leste: pista H1 (sentido leste = metade sul da via)
-      g.fillStyle(0xffd400, 0.55);
-      g.fillRect(1928, 900, 6, 200);
-      arrow(1740, 1050, 0);
-      arrow(1820, 1050, 0);
-
-      this.addSign(1000, 120, '▲ BR-116 NORTE · NOVA CIDADE');
-      this.addSign(1680, 120, '▲ BR-116 NORTE');
-      this.addSign(170, 860, '◀ PEDREIRA');
-      this.addSign(1830, 860, 'SERRARIA ▶');
-      this.addSign(700, 1760, '▼ BR-116 SUL · DISTRITO INDUSTRIAL');
-      this.addSign(1540, 1760, '▼ BR-116 SUL');
+        .setDepth(14);
     }
 
     makeZone(key) {
       const z = ZONES[key];
-      this.zoneGfx[key] = this.add.graphics().setDepth(2);
+      const gfx = this.add.graphics().setDepth(3);
+      this.zoneGfx[key] = gfx;
       this.drawZone(key, false);
       this.add
         .text(z.x + z.w / 2, z.y + z.h / 2, z.label, {
           fontFamily: 'monospace',
-          fontSize: '22px',
+          fontSize: '14px',
           fontStyle: 'bold',
           color: '#ffffff',
-          stroke: '#000000',
-          strokeThickness: 4,
+          align: 'center',
         })
         .setOrigin(0.5)
-        .setDepth(3);
+        .setDepth(4)
+        .setAlpha(0.9);
     }
 
     drawZone(key, active) {
       const z = ZONES[key];
       const g = this.zoneGfx[key];
+      if (!g) return;
       g.clear();
-      g.fillStyle(z.color, active ? 0.75 : 0.32);
+      g.fillStyle(z.color, active ? 0.42 : 0.22);
       g.fillRect(z.x, z.y, z.w, z.h);
-      // hachura diagonal
-      g.lineStyle(2, z.color, active ? 0.5 : 0.28);
-      for (let d = 24; d < z.w + z.h; d += 24) {
-        g.lineBetween(
-          z.x + Math.min(d, z.w), z.y + Math.max(0, d - z.w),
-          z.x + Math.max(0, d - z.h), z.y + Math.min(d, z.h)
-        );
-      }
-      g.lineStyle(4, z.color, 1);
+      g.lineStyle(active ? 5 : 3, z.color, active ? 1 : 0.85);
       g.strokeRect(z.x, z.y, z.w, z.h);
     }
 
-    /* ---------------- RODOVIA BR-116 (Sul e Norte) ---------------- */
-    buildHighway(S, o) {
-      const B = CFG.br;
-      const sol = this.solids[S.id];
+    /* ---------------- CIDADE ---------------- */
+    buildCity() {
+      const S = SEGMENTS.city;
+      const sol = this.solids.city;
+      const W = S.w, H = S.h;
+      const rw = CFG.city.roadW;
+      const x1 = 500, x2 = 1700;
+      const y1 = 300, y2 = 1300;
+      const vx = [x1, x1 + rw, x2, x2 + rw];
+      const hy = [y1, y1 + rw, y2, y2 + rw];
+
+      // gramado em volta (cobre a margem extra da câmera) + quarteirões de calçada
+      this.add.tileSprite(S.ox - S.padX, S.oy - S.padY, W + 2 * S.padX, H + 2 * S.padY, 'tex-grass').setOrigin(0).setDepth(0);
+
+      const blocks = [
+        [0, 0, vx[0], hy[0]], [vx[1], 0, vx[2] - vx[1], hy[0]], [vx[3], 0, W - vx[3], hy[0]],
+        [0, hy[1], vx[0], hy[2] - hy[1]], [vx[1], hy[1], vx[2] - vx[1], hy[2] - hy[1]], [vx[3], hy[1], W - vx[3], hy[2] - hy[1]],
+        [0, hy[3], vx[0], H - hy[3]], [vx[1], hy[3], vx[2] - vx[1], H - hy[3]], [vx[3], hy[3], W - vx[3], H - hy[3]],
+      ];
+      blocks.forEach((b) => {
+        if (b[2] > 0 && b[3] > 0) this.add.tileSprite(b[0], b[1], b[2], b[3], 'tex-sidewalk').setOrigin(0).setDepth(0.5);
+      });
+
+      // avenidas principais + saídas em CRUZ (Norte, Sul, Oeste, Leste)
+      this.add.tileSprite(x1, 0, rw, H, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(x2, 0, rw, H, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(0, y1, W, rw, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(0, y2, W, rw, 'tex-asphalt').setOrigin(0).setDepth(1);
+      // saída norte -> BR-116 Norte
+      this.add.tileSprite(1100, 0, rw, y1, 'tex-asphalt').setOrigin(0).setDepth(1);
+      // saída sul -> BR-116 Sul
+      this.add.tileSprite(1100, hy[3], rw, H - hy[3], 'tex-asphalt').setOrigin(0).setDepth(1);
+      // saída oeste -> Pedreira
+      this.add.tileSprite(0, 800, x1, rw, 'tex-asphalt').setOrigin(0).setDepth(1);
+      // saída leste -> Serraria
+      this.add.tileSprite(vx[3], 800, W - vx[3], rw, 'tex-asphalt').setOrigin(0).setDepth(1);
+
+      const g = this.add.graphics().setDepth(2);
+      const vSegs = [[0, y1], [hy[1], y2 - hy[1]], [hy[3], H - hy[3]]];
+      const hSegs = [[0, x1], [vx[1], x2 - vx[1]], [vx[3], W - vx[3]]];
+
+      // faixas tracejadas amarelas no eixo das pistas
+      g.fillStyle(0xe8d44d, 1);
+      [x1 + rw / 2, x2 + rw / 2].forEach((cx) => {
+        vSegs.forEach(([sy, len]) => {
+          for (let y = sy + 20; y < sy + len - 20; y += 80) g.fillRect(cx - 2, y, 4, 40);
+        });
+      });
+      for (let y = 20; y < y1 - 20; y += 80) g.fillRect(1198, y, 4, 40);
+      for (let y = hy[3] + 20; y < H - 20; y += 80) g.fillRect(1198, y, 4, 40);
+
+      [y1 + rw / 2, y2 + rw / 2].forEach((cy) => {
+        hSegs.forEach(([sx, len]) => {
+          for (let x = sx + 20; x < sx + len - 20; x += 80) g.fillRect(x, cy - 2, 40, 4);
+        });
+      });
+      for (let x = 20; x < x1 - 20; x += 80) g.fillRect(x, 898, 40, 4);
+      for (let x = vx[3] + 20; x < W - 20; x += 80) g.fillRect(x, 898, 40, 4);
+
+      // linhas brancas de bordo (evitam os cruzamentos)
+      g.fillStyle(0xf2f2f2, 0.75);
+      [x1, x2].forEach((rx) => {
+        vSegs.forEach(([sy, len]) => {
+          g.fillRect(rx + 6, sy, 3, len);
+          g.fillRect(rx + rw - 9, sy, 3, len);
+        });
+      });
+      for (let y = 0; y < y1; y += 4) { g.fillRect(1106, y, 3, 2); g.fillRect(1291, y, 3, 2); }
+      for (let y = hy[3]; y < H; y += 4) { g.fillRect(1106, y, 3, 2); g.fillRect(1291, y, 3, 2); }
+
+      [y1, y2].forEach((ry) => {
+        hSegs.forEach(([sx, len]) => {
+          g.fillRect(sx, ry + 6, len, 3);
+          g.fillRect(sx, ry + rw - 9, len, 3);
+        });
+      });
+      for (let x = 0; x < x1; x += 4) { g.fillRect(x, 806, 2, 3); g.fillRect(x, 991, 2, 3); }
+      for (let x = vx[3]; x < W; x += 4) { g.fillRect(x, 806, 2, 3); g.fillRect(x, 991, 2, 3); }
+
+      // faixas de pedestres nos cruzamentos principais
+      g.fillStyle(0xf2f2f2, 0.9);
+      [x1, x2].forEach((rx) => {
+        [y1, y2].forEach((ry) => {
+          for (let i = 16; i < rw - 12; i += 24) {
+            g.fillRect(rx + i, ry - 26, 12, 20);
+            g.fillRect(rx + i, ry + rw + 6, 12, 20);
+          }
+        });
+      });
+
+      this.makeZone('cargo');
+      this.makeZone('market');
+
+      // Prédio da Transportadora (com porta frontal e placa)
+      this.add.image(OFFICE.x, OFFICE.y, 'tex-office').setOrigin(0).setDepth(4);
+      this.addSolid(sol, OFFICE.x, OFFICE.y, OFFICE.w, OFFICE.h);
+      this.add
+        .text(OFFICE.x + OFFICE.w / 2, OFFICE.y + 42, 'TRANSPORTADORA', {
+          fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
+          backgroundColor: '#1b365d', padding: { x: 8, y: 4 },
+        })
+        .setOrigin(0.5).setDepth(5);
+      // tapete / degrau da porta
+      this.add.rectangle(OFFICE_DOOR.x, OFFICE_DOOR.y - 4, 42, 10, 0x334155).setDepth(4.5);
+
+      // prédios e árvores nos quarteirões (evitam zonas, escritório e saídas)
+      const rnd = ART.mulberry32(1);
+      const bldg = (x, y, w, h) => {
+        this.add.image(x, y, 'tex-bldg').setOrigin(0).setDisplaySize(w, h).setDepth(4);
+        this.addSolid(sol, x, y, w, h);
+      };
+      const tree = (x, y) => {
+        this.add.image(x, y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.addSolid(sol, x - 17, y - 17, 34, 34);
+      };
+
+      // quarteirão central: galpão de carga ao sul-leste, prédios ao norte/oeste
+      bldg(780, 560, 220, 150);
+      bldg(1340, 560, 220, 150);
+      bldg(780, 1040, 200, 150);
+      this.add.image(1330, 1215, 'tex-warehouse').setOrigin(0).setDepth(4);
+      this.addSolid(sol, 1330, 1215, 432, 272);
+      this.add
+        .text(1546, 1320, 'EXPEDIÇÃO', {
+          fontFamily: 'monospace', fontSize: '16px', fontStyle: 'bold', color: '#ffffff',
+          stroke: '#1d2733', strokeThickness: 3,
+        })
+        .setOrigin(0.5).setDepth(5);
+
+      // quarteirões ao redor (respeitando saídas norte/sul/oeste/leste e mercado)
+      bldg(110, 60, 220, 160);
+      bldg(1940, 60, 220, 160);
+      bldg(110, 1520, 220, 160);
+      bldg(1940, 1520, 220, 160);
+      bldg(1960, 540, 200, 160);
+
+      for (let i = 0; i < 24; i++) {
+        const tx = 80 + rnd() * (W - 160);
+        const ty = 80 + rnd() * (H - 160);
+        const onRoad = (tx > x1 - 45 && tx < vx[1] + 45) || (tx > x2 - 45 && tx < vx[3] + 45)
+          || (ty > y1 - 45 && ty < hy[1] + 45) || (ty > y2 - 45 && ty < hy[3] + 45)
+          || (tx > 1055 && tx < 1345) || (ty > 755 && ty < 1045);
+        if (onRoad) continue;
+        if (Math.hypot(tx - (OFFICE.x + OFFICE.w / 2), ty - (OFFICE.y + OFFICE.h / 2)) < 210) continue;
+        if (tx > 1280 && tx < 1980 && ty > 1000 && ty < 1520) continue;
+        tree(tx, ty);
+      }
+
+      // placas indicativas das saídas
+      this.addSign(1200, 42, '▲ BR-116 NORTE');
+      this.addSign(1200, H - 42, '▼ BR-116 SUL');
+      this.addSign(90, 775, '◀ PEDREIRA');
+      this.addSign(W - 90, 775, 'SERRARIA ▶');
+    }
+
+    /* ---------------- RODOVIA BR-116 ---------------- */
+    buildBR(S, south) {
       const ox = S.ox;
       const oy = S.oy;
-      const rnd = ART.mulberry32(o.seed);
+      const sol = this.solids[S.id];
+      const H = S.h;
+      const B = CFG.br;
+      const rx = ox + B.roadX;
+      const rw = B.roadW;
+      const cx = rx + rw / 2;
+      const mw = B.medianW;
+      const sw = B.shoulderW;
 
-      // grama (cobre também a margem extra da câmera)
-      this.add.tileSprite(ox - S.padX, oy, S.w + 2 * S.padX, S.h, 'tex-grass').setOrigin(0).setDepth(0);
+      // gramado em volta (cobre a margem extra da câmera)
+      this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, H + 2 * S.padY, 'tex-grass').setOrigin(0).setDepth(0);
 
-      // campos de plantio ao longe
-      const fields = this.add.graphics().setDepth(0.5);
-      const fcols = [0x4d7c3f, 0x6f8f3a, 0xb59a45, 0x3f6e4a];
-      for (let i = 0; i < 16; i++) {
-        const left = i % 2 === 0;
-        const fw = 160 + rnd() * 240;
-        const fh = 240 + rnd() * 420;
-        const fx = left ? ox - 740 + rnd() * (680 - fw) : ox + S.w + 60 + rnd() * (680 - fw);
-        const fy = oy + rnd() * (S.h - fh);
-        fields.fillStyle(fcols[Math.floor(rnd() * fcols.length)], 0.45);
-        fields.fillRect(fx, fy, fw, fh);
+      // acostamentos + pista dupla + canteiro central
+      this.add.tileSprite(rx - sw, oy, rw + sw * 2, H, 'tex-shoulder').setOrigin(0).setDepth(0.8);
+      this.add.tileSprite(rx, oy, rw, H, 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.add.tileSprite(cx - mw / 2, oy, mw, H, 'tex-median').setOrigin(0).setDepth(2.2);
+
+      const g = this.add.graphics().setDepth(2.5);
+      // linhas contínuas junto ao canteiro e tracejadas nas faixas de rolamento
+      g.fillStyle(0xe8d44d, 1);
+      g.fillRect(cx - mw / 2 - 5, oy, 3, H);
+      g.fillRect(cx + mw / 2 + 2, oy, 3, H);
+      for (let y = 40; y < H - 40; y += 90) {
+        g.fillRect(rx + rw * 0.25 - 2, oy + y, 4, 42);
+        g.fillRect(rx + rw * 0.75 - 2, oy + y, 4, 42);
       }
+      // linhas brancas externas da pista
+      g.fillStyle(0xf2f2f2, 0.85);
+      g.fillRect(rx + 6, oy, 3, H);
+      g.fillRect(rx + rw - 9, oy, 3, H);
 
-      // pista (4 pistas + acostamentos)
-      this.add.tileSprite(ox + B.roadX, oy, B.roadW, S.h, 'tex-hwy').setOrigin(0).setDepth(1);
+      // defensas metálicas contínuas nas laterais da rodovia (com aberturas nas entradas de sítio)
+      this.addGuardrail(sol, rx - sw - 12, oy, H, S, 'W');
+      this.addGuardrail(sol, rx + rw + sw, oy, H, S, 'E');
 
-      // defensas metálicas dos dois lados (sólidas)
-      const railL = ox + B.roadX - 24;
-      const railR = ox + B.roadX + B.roadW + 8;
-      this.buildHighwayRail(S, railL, railL - 16, 'W');
-      this.buildHighwayRail(S, railR, railR, 'E');
-
-      // árvores nas laterais
-      for (let y = 60; y < S.h; y += 90 + rnd() * 60) {
-        const xL = 20 + rnd() * 240;
-        const xR = 930 + rnd() * 230;
-        if (!this.isFarmEntranceOpen(S, 'W', y)) {
-          this.add.image(ox + xL, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        }
-        if (!this.isFarmEntranceOpen(S, 'E', y)) {
-          this.add.image(ox + xR, oy + y + rnd() * 40, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        }
-      }
-      for (let y = 100; y < S.h; y += 160 + rnd() * 80) {
-        this.add.image(ox - 120 - rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-        this.add.image(ox + S.w + 120 + rnd() * 520, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
-      }
-
-      // pórticos com placas
-      o.gantries.forEach((gt) => this.addGantry(S, gt[0] * ROAD_LENGTH_SCALE, gt[1]));
-
-      // marcos de quilômetro (lado direito) e escudos BR
-      for (let k = 1; k <= 7; k++) {
+      // marcos quilométricos, escudos BR-116 e pórticos aéreos
+      for (let y = 500; y < H; y += 800) {
+        const km = (south ? 120 : 40) + Math.round(y / 200);
+        this.add.image(rx - sw - 26, oy + y, 'tex-marker').setDepth(6);
         this.add
-          .text(ox + B.roadX + B.roadW + 52, oy + k * 640 * ROAD_LENGTH_SCALE, 'KM ' + (100 + k), {
-            fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#111111',
-            backgroundColor: '#f4f4f4', padding: { x: 5, y: 3 },
-          })
-          .setOrigin(0.5).setDepth(6);
+          .text(rx - sw - 26, oy + y, String(km), { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#111111' })
+          .setOrigin(0.5).setDepth(7);
+        if (y % 1600 === 500) this.addShield(rx + rw + sw + 34, oy + y);
       }
-      [300, 1700, 3300].forEach((y) => this.addShield(ox + 250, oy + y * ROAD_LENGTH_SCALE));
-      this.addSign(ox + 1040, oy + o.backY * ROAD_LENGTH_SCALE, o.backText);
+
+      if (!south) {
+        this.addGantry(S, 750, '▲ DISTRITO INDUSTRIAL · PORTO SECO');
+        this.addGantry(S, H - 550, '▼ TRUCK CITY');
+      } else {
+        this.addGantry(S, 550, '▲ TRUCK CITY');
+        this.addGantry(S, H - 750, '▼ NOVA CIDADE (EM OBRAS)');
+      }
+
+      // árvores ao longo das margens da rodovia (não bloqueiam as entradas de sítio)
+      const rnd = ART.mulberry32(south ? 202 : 101);
+      for (let y = 120; y < H - 100; y += 150) {
+        const lx = rx - sw - 85 - rnd() * 340;
+        const rtx = rx + rw + sw + 85 + rnd() * 340;
+        if (!this.isFarmEntranceOpen(S, 'W', y)) {
+          this.add.image(lx, oy + y, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+          this.addSolid(sol, lx - 17, oy + y - 17, 34, 34);
+        }
+        if (!this.isFarmEntranceOpen(S, 'E', y + 60)) {
+          this.add.image(rtx, oy + y + 60, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+          this.addSolid(sol, rtx - 17, oy + y + 43, 34, 34);
+        }
+      }
     }
 
-    buildHighwayRail(S, railX, solidX, side) {
+    addGuardrail(sol, solidX, roadTop, roadH, S, side) {
       const openings = FARM_SITES
         .filter((site) => site.br === S.id && site.side === side)
-        .map((site) => ({ start: Math.max(0, site.y - 230), end: Math.min(S.h, site.y + 230) }))
+        .map((site) => ({ start: site.y - 230, end: site.y + 230 }))
         .sort((a, b) => a.start - b.start);
+
       let cursor = 0;
-      openings.forEach((opening) => {
-        if (opening.start > cursor) {
-          const height = opening.start - cursor;
-          this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
-          this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
-        }
-        cursor = Math.max(cursor, opening.end);
+      const pushSegment = (from, to) => {
+        const len = to - from;
+        if (len <= 24) return;
+        this.add.tileSprite(solidX, roadTop + from, 12, len, 'tex-guardrail').setOrigin(0).setDepth(6);
+        this.addSolid(sol, solidX, roadTop + from, 12, len);
+      };
+
+      openings.forEach((op) => {
+        pushSegment(cursor, op.start);
+        cursor = Math.max(cursor, op.end);
       });
-      if (cursor < S.h) {
-        const height = S.h - cursor;
-        this.add.tileSprite(railX, S.oy + cursor, 16, height, 'tex-rail').setOrigin(0).setDepth(3);
-        this.addSolid(this.solids[S.id], solidX, S.oy + cursor, 32, height);
-      }
+      pushSegment(cursor, roadH);
     }
 
+    // true se o ponto (y local) está dentro (ou colado) na abertura de um sítio daquele lado
     isFarmEntranceOpen(S, side, y) {
       return FARM_SITES.some((site) =>
-        site.br === S.id && site.side === side && Math.abs(y - site.y) <= 230
+        site.br === S.id && site.side === side && Math.abs(y - site.y) <= 260
       );
     }
 
@@ -757,13 +837,20 @@
         .setOrigin(0.5).setDepth(16);
     }
 
-    /* ---------------- DISTRITO INDUSTRIAL ---------------- */
-    buildDistrict() {
-      const S = SEGMENTS.district;
+    /* ---------------- DISTRITO INDUSTRIAL (e Polo Logístico Leste) ---------------- */
+    buildDistrict(S, opts) {
+      S = S || SEGMENTS.district;
+      const o = Object.assign({
+        zones: ['warehouse', 'port'],
+        whLabel: 'ARMAZÉM CENTRAL',
+        logLabel: 'GALPÃO LOGÍSTICO',
+        sign: 'DISTRITO INDUSTRIAL ▸',
+        seed: 5,
+      }, opts || {});
       const ox = S.ox;
       const oy = S.oy;
-      const sol = this.solids.district;
-      const rnd = ART.mulberry32(5);
+      const sol = this.solids[S.id];
+      const rnd = ART.mulberry32(o.seed);
 
       // gramado externo + pátio de concreto
       this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, 'tex-grass').setOrigin(0).setDepth(0);
@@ -791,8 +878,7 @@
       g.lineStyle(10, 0x3b3f45, 1);
       g.strokeRect(ox + 5, oy + 5, S.w - 10, S.h - 10);
 
-      this.makeZone('warehouse');
-      this.makeZone('port');
+      o.zones.forEach((k) => this.makeZone(k));
 
       const label = (x, y, txt) => this.add
         .text(x, y, txt, {
@@ -801,17 +887,17 @@
         })
         .setOrigin(0.5).setDepth(5).setAlpha(0.95);
 
-      // Armazém Central
+      // Armazém
       this.add.image(ox + 130, oy + 930, 'tex-warehouse').setOrigin(0).setDepth(4);
       this.addSolid(sol, ox + 130, oy + 930, 432, 272);
-      label(ox + 346, oy + 1040, 'ARMAZÉM CENTRAL');
+      label(ox + 346, oy + 1040, o.whLabel);
 
       // Galpão logístico (decoração)
       this.add.image(ox + 1040, oy + 110, 'tex-warehouse').setOrigin(0).setDepth(4);
       this.addSolid(sol, ox + 1040, oy + 110, 432, 272);
-      label(ox + 1256, oy + 220, 'GALPÃO LOGÍSTICO');
+      label(ox + 1256, oy + 220, o.logLabel);
 
-      // Terminal do Porto Seco (pilhas de contêineres) e blocos de contêineres
+      // Terminal (pilhas de contêineres) e blocos de contêineres
       const gc = this.add.graphics().setDepth(4);
       const b1 = this.containerBlock(gc, ox + 960, oy + 930, 5, 5, rnd);
       this.addSolid(sol, ox + 960, oy + 930, b1.w, b1.h);
@@ -820,10 +906,10 @@
       const b3 = this.containerBlock(gc, ox + 100, oy + 300, 6, 4, rnd);
       this.addSolid(sol, ox + 100, oy + 300, b3.w, b3.h);
 
-      this.addSign(ox + 1000, oy + 60, 'DISTRITO INDUSTRIAL ▸');
+      this.addSign(ox + 1000, oy + 60, o.sign);
 
-      // árvores no fundo do pátio
-      [[150, 1450], [400, 1520], [700, 1450], [1000, 1530], [1300, 1460], [1500, 1540]].forEach((p) => {
+      // árvores no fundo do pátio (corredor de chegada x 620..980 fica livre)
+      [[150, 1450], [400, 1520], [560, 1450], [1000, 1530], [1300, 1460], [1500, 1540]].forEach((p) => {
         this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
         this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
       });
@@ -850,12 +936,18 @@
       return { w: cols * (cw + gap), h: rows * (ch + gap) };
     }
 
-    /* ---------------- NOVA CIDADE (zona de construção) ---------------- */
-    buildNewCity() {
-      const S = SEGMENTS.newcity;
+    /* ---------------- NOVA CIDADE / VILA DA MINERAÇÃO (zona de construção) ---------------- */
+    buildNewCity(S, opts) {
+      S = S || SEGMENTS.newcity;
+      const o = Object.assign({
+        zone: 'build',
+        title: 'NOVA CIDADE\nEM CONSTRUÇÃO',
+        sign: '▼ BR-116 · TRUCK CITY',
+        eastRoad: false,
+      }, opts || {});
       const ox = S.ox;
       const oy = S.oy;
-      const sol = this.solids.newcity;
+      const sol = this.solids[S.id];
       const Y = (value) => value;
 
       // terra batida em volta (cobre a margem extra da câmera)
@@ -883,7 +975,7 @@
       g.fillRect(ox + 60, oy + Y(706), 640, Y(4));
       g.fillRect(ox + 900, oy + Y(706), 640, Y(4));
 
-      this.makeZone('build');
+      this.makeZone(o.zone);
 
       // canteiro de obras (cercado, sólido) com guindastes
       this.add.image(ox + 70, oy + Y(60), 'tex-site').setOrigin(0).setDepth(4);
@@ -903,16 +995,17 @@
       });
 
       this.add
-        .text(ox + 1180, oy + Y(420), 'NOVA CIDADE\nEM CONSTRUÇÃO', {
+        .text(ox + 1180, oy + Y(420), o.title, {
           fontFamily: 'monospace', fontSize: '24px', fontStyle: 'bold', color: '#ffffff', align: 'center',
           backgroundColor: '#b8431f', padding: { x: 12, y: 8 },
         })
         .setOrigin(0.5).setDepth(6);
-      this.addSign(ox + 800, oy + Y(1480), '▼ BR-116 · TRUCK CITY');
-      if (EXPANDED_MAP) this.add.tileSprite(ox + 1540, oy + Y(700), 60, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
+      this.addSign(ox + 800, oy + Y(1480), o.sign);
+      // saída leste (usada pelo trecho BR-116 Sul 2 no mapa expandido)
+      if (o.eastRoad) this.add.tileSprite(ox + 1540, oy + Y(700), 60, Y(180), 'tex-asphalt').setOrigin(0).setDepth(1);
     }
 
-    /* ---------------- ESTRADAS RURAIS (Pedreira e Serraria) ---------------- */
+    /* ---------------- PÁTIOS (Pedreira, Serraria, Cais, Campanha) ---------------- */
     buildYard(S, o) {
       const ox = S.ox;
       const oy = S.oy;
@@ -922,12 +1015,39 @@
       this.add.tileSprite(ox - S.padX, oy - S.padY, S.w + 2 * S.padX, S.h + 2 * S.padY, o.ground).setOrigin(0).setDepth(0);
       this.add.tileSprite(ox, oy + 300, S.w, 200, 'tex-asphalt').setOrigin(0).setDepth(1);
 
+      // acessos extras (mapa expandido): estrada ao norte e/ou ao sul da via principal
+      if (o.northRoad) {
+        this.add.tileSprite(ox + o.northRoad.x0, oy, o.northRoad.x1 - o.northRoad.x0, 300, 'tex-asphalt').setOrigin(0).setDepth(1);
+      }
+      if (o.southRoad) {
+        this.add.tileSprite(ox + o.southRoad.x0, oy + 500, o.southRoad.x1 - o.southRoad.x0, S.h - 500, 'tex-asphalt').setOrigin(0).setDepth(1);
+      }
+
       const g = this.add.graphics().setDepth(2);
       g.fillStyle(0xf2f2f2, 0.8);
       g.fillRect(ox, oy + 308, S.w, 3);
       g.fillRect(ox, oy + 489, S.w, 3);
       g.fillStyle(0xe8d44d, 1);
       for (let x = 0; x < S.w; x += 80) g.fillRect(ox + x, oy + 398, 40, 4);
+
+      if (o.northRoad) {
+        const nx0 = o.northRoad.x0;
+        const nx1 = o.northRoad.x1;
+        g.fillStyle(0xf2f2f2, 0.8);
+        g.fillRect(ox + nx0 + 6, oy, 3, 300);
+        g.fillRect(ox + nx1 - 9, oy, 3, 300);
+        g.fillStyle(0xe8d44d, 1);
+        for (let y = 0; y < 300; y += 80) g.fillRect(ox + (nx0 + nx1) / 2 - 2, oy + y, 4, 40);
+      }
+      if (o.southRoad) {
+        const sx0 = o.southRoad.x0;
+        const sx1 = o.southRoad.x1;
+        g.fillStyle(0xf2f2f2, 0.8);
+        g.fillRect(ox + sx0 + 6, oy + 500, 3, S.h - 500);
+        g.fillRect(ox + sx1 - 9, oy + 500, 3, S.h - 500);
+        g.fillStyle(0xe8d44d, 1);
+        for (let y = 520; y < S.h - 20; y += 80) g.fillRect(ox + (sx0 + sx1) / 2 - 2, oy + y, 4, 40);
+      }
 
       // cancela listrada no fim da estrada
       const openEnd = EXPANDED_MAP && (o.deadWest ? o.openWest : o.openEast);
@@ -939,15 +1059,18 @@
         }
       }
 
-      // instalações (pedreira ou serraria) ao norte da estrada
-      this.add.image(ox + o.propX, oy + 6, o.prop).setOrigin(0).setDepth(4);
-      this.addSolid(sol, ox + o.propX, oy, 700, 272);
-      this.addSign(ox + o.propX + 350, oy + 288, o.sign, '#7a3b12');
+      // instalações (pedreira, serraria, armazém) ao norte da estrada.
+      // O sólido acompanha o tamanho real da textura (antes era fixo em 700 px).
+      const prop = this.add.image(ox + o.propX, oy + 6, o.prop).setOrigin(0).setDepth(4);
+      this.addSolid(sol, ox + o.propX, oy, prop.width, Math.min(prop.height + 6, 290));
+      this.addSign(ox + o.propX + prop.width / 2, oy + 288, o.sign, '#7a3b12');
 
       this.makeZone(o.zone);
 
       if (o.trees) {
         for (let x = 120; x < S.w; x += 240) {
+          // não planta árvore em cima da estrada de acesso sul
+          if (o.southRoad && x + 17 > o.southRoad.x0 && x - 17 < o.southRoad.x1) continue;
           const ty = oy + 740 + ((x * 7) % 30);
           this.add.image(ox + x, ty, 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
           this.addSolid(sol, ox + x - 17, ty - 17, 34, 34);
@@ -1088,3 +1211,1140 @@
       g.fillStyle(0x795336, 1);
       for (let i = 0; i < 4; i++) {
         g.fillRect(ox + 920 + (i % 2) * 28, oy + 316 + Math.floor(i / 2) * 24, 24, 22);
+        g.fillStyle(0x926740, 1);
+      }
+      [980, 1018].forEach((x) => {
+        g.fillStyle(0x7b4b2f, 1);
+        g.fillRoundedRect(ox + x, oy + 335, 30, 42, 8);
+        g.lineStyle(3, 0xb68b5a, 1);
+        g.strokeRoundedRect(ox + x, oy + 335, 30, 42, 8);
+      });
+      this.addSolid(sol, ox + 930, oy + 185, 66, 104);
+
+      // Árvores e arbustos no perímetro, sem invadir o acesso ou o pátio.
+      [[95, 155], [90, 300], [720, 90], [930, 110], [1480, 150], [1490, 320],
+        [100, 760], [310, 875], [760, 860], [930, 900], [1480, 760], [1470, 900]].forEach((p) => {
+        this.add.image(ox + p[0], oy + p[1], 'tex-tree').setOrigin(0.5, 0.47).setDepth(12);
+        this.addSolid(sol, ox + p[0] - 17, oy + p[1] - 17, 34, 34);
+      });
+      [[660, 300], [690, 325], [900, 760], [940, 780], [1340, 700], [1375, 730]].forEach((p) => {
+        g.fillStyle(0x315e35, 1);
+        g.fillCircle(ox + p[0], oy + p[1], 22);
+        g.fillStyle(0x4b8045, 1);
+        g.fillCircle(ox + p[0] - 6, oy + p[1] - 5, 13);
+        this.addSolid(sol, ox + p[0] - 15, oy + p[1] - 15, 30, 30);
+      });
+
+      // Mourões e travessas apenas no perímetro. Os corredores de entrada/saída (y 340..660)
+      // ficam abertos nos dois lados, porque o portal pode estar à esquerda ou à direita.
+      g.lineStyle(7, 0x765638, 1);
+      [[30, 60, 340], [30, 660, 940], [1570, 60, 340], [1570, 660, 940]].forEach((fence) => {
+        const [x, y1, y2] = fence;
+        g.lineStyle(7, 0x765638, 1);
+        g.lineBetween(ox + x, oy + y1, ox + x, oy + y2);
+        g.lineStyle(5, 0x9a754c, 1);
+        g.lineBetween(ox + x - 12, oy + y1 + 18, ox + x + 12, oy + y1 + 18);
+        g.lineBetween(ox + x - 12, oy + y2 - 18, ox + x + 12, oy + y2 - 18);
+      });
+      this.addSign(ox + w / 2, oy + 760, S.name);
+      this.makeZone(S.id);
+    }
+
+    /* ---------------- SALA INTERNA ---------------- */
+    buildIndoor() {
+      this.add.image(ROOM.x, ROOM.y, 'tex-room').setOrigin(0).setDepth(1);
+
+      const S = (x, y, w, h) => this.addSolid(this.inSolids, ROOM.x + x, ROOM.y + y, w, h);
+      S(40, 100, 190, 56);   // estante
+      S(250, 100, 44, 50);   // arquivo 1
+      S(298, 100, 44, 50);   // arquivo 2
+      S(370, 104, 28, 36);   // bebedouro
+      S(460, 100, 220, 100); // mesa do computador
+      S(716, 104, 40, 40);   // planta
+      S(90, 330, 200, 110);  // mesa de reunião
+      S(540, 420, 170, 70);  // sofá
+      S(570, 350, 110, 50);  // mesa de centro
+      S(40, 470, 40, 40);    // planta inferior esquerda
+      S(730, 470, 40, 40);   // planta inferior direita
+
+      // brilho sutil da tela do computador
+      const glow = this.add
+        .rectangle(ROOM.x + 570, ROOM.y + 133, 98, 48, 0x6fb4ff, 0.1)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(2);
+      this.tweens.add({ targets: glow, alpha: 0.2, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+
+    /* ---------------- CAMINHÃO ---------------- */
+    createTruck() {
+      const T = TRUCK;
+      const h = T.spawn.heading;
+
+      this.truck = {
+        seg: 'city',
+        heading: h,
+        speed: 0,
+        steer: 0,
+        reverseLock: false,
+        portalHit: null,
+        // O estado físico fica no EIXO TRASEIRO (modelo bicicleta)
+        rx: T.spawn.x - Math.cos(h) * T.rearToCenter,
+        ry: T.spawn.y - Math.sin(h) * T.rearToCenter,
+        cx: T.spawn.x,
+        cy: T.spawn.y,
+      };
+
+      const c = this.add.container(T.spawn.x, T.spawn.y).setDepth(10);
+      const shadow = this.add.rectangle(3, 5, 140, 54, 0x000000, 0.25);
+      const g = this.add.graphics();
+
+      // baú
+      g.fillStyle(0xc4cad1, 1);
+      g.fillRect(-70, -27, 92, 54);
+      g.lineStyle(2, 0x6b7480, 1);
+      g.strokeRect(-70, -27, 92, 54);
+
+      // rodas traseiras (fixas)
+      g.fillStyle(0x0b0b0b, 1);
+      g.fillRect(-56, -31, 22, 8);
+      g.fillRect(-56, 23, 22, 8);
+
+      this.cargoG = this.add.graphics();  // caixas sobre o baú (quando carregado)
+      this.cabG = this.add.graphics();    // cabine (muda de cor com a pintura)
+
+      // lanternas traseiras (acendem ao frear)
+      this.tailL = this.add.rectangle(-69, -19, 3, 10, 0x6b0000);
+      this.tailR = this.add.rectangle(-69, 19, 3, 10, 0x6b0000);
+
+      // rodas dianteiras: giram conforme o esterço (feedback visual)
+      const fx = T.wheelbase / 2;
+      this.wheelFL = this.add.rectangle(fx, -27, 22, 8, 0x0b0b0b).setStrokeStyle(1, 0x8a8a8a);
+      this.wheelFR = this.add.rectangle(fx, 27, 22, 8, 0x0b0b0b).setStrokeStyle(1, 0x8a8a8a);
+
+      c.add([shadow, g, this.cargoG, this.cabG, this.tailL, this.tailR, this.wheelFL, this.wheelFR]);
+      this.truckView = c;
+    }
+
+    drawCab(hexStr) {
+      const g = this.cabG;
+      g.clear();
+      const base = Phaser.Display.Color.HexStringToColor(hexStr).color;
+      const dark = Phaser.Display.Color.HexStringToColor(hexStr).darken(32).color;
+      g.fillStyle(base, 1);
+      g.fillRect(24, -25, 46, 50);
+      g.lineStyle(2, dark, 1);
+      g.strokeRect(24, -25, 46, 50);
+      g.fillStyle(0x1b2a3a, 1);
+      g.fillRect(52, -20, 12, 40);
+      g.fillStyle(0xfff3a0, 1);
+      g.fillRect(68, -22, 3, 9);
+      g.fillRect(68, 13, 3, 9);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(32, -29, 16, 3); // marca da porta do motorista (lado esquerdo)
+    }
+
+    drawCargo(contractId) {
+      const g = this.cargoG;
+      g.clear();
+      if (!contractId) return;
+      const c = STORE.contract(contractId);
+      if (!c) return;
+      const fill = Phaser.Display.Color.HexStringToColor(c.color).color;
+      const edge = Phaser.Display.Color.HexStringToColor(c.color).darken(32).color;
+      for (let r = 0; r < 2; r++) {
+        for (let k = 0; k < 3; k++) {
+          const x = -64 + k * 28;
+          const y = -22 + r * 23;
+          g.fillStyle(fill, 1);
+          g.fillRect(x, y, 26, 21);
+          g.lineStyle(2, edge, 1);
+          g.strokeRect(x, y, 26, 21);
+        }
+      }
+    }
+
+    // Atualiza pintura e carga visíveis conforme o estado salvo
+    refreshTruckLook() {
+      const truckSeg = this.truck.seg || 'city';
+      const visibleInSeg = !this.isSharedTruckMode() || (!this.indoor && truckSeg === this.seg.id);
+      this.truckView.setVisible(this.hasPersonalTruck() && visibleInSeg);
+      const col = STORE.data.paint;
+      if (this.paintKey !== col) {
+        this.paintKey = col;
+        this.drawCab(col);
+      }
+      const m = STORE.data.mission;
+      const key = m && m.stage === 'transit' ? m.id : '';
+      if (this.cargoKey !== key) {
+        this.cargoKey = key;
+        this.drawCargo(key);
+      }
+      const playerCol = STORE.data.characterColor || '#2d7ff9';
+      if (this.playerBody && this.playerColor !== playerCol) {
+        this.playerColor = playerCol;
+        this.playerBody.setFillStyle(Phaser.Display.Color.HexStringToColor(playerCol).color);
+      }
+    }
+
+    /* ---------------- PERSONAGEM ---------------- */
+    createPlayer() {
+      const shadow = this.add.ellipse(2, 3, 24, 22, 0x000000, 0.25);
+      const playerColor = STORE.data.characterColor || '#2d7ff9';
+      const body = this.add.circle(0, 0, PLAYER.radius, Phaser.Display.Color.HexStringToColor(playerColor).color).setStrokeStyle(2, 0xffffff);
+      const nose = this.add.rectangle(9, 0, 8, 4, 0xffffff);
+      this.p = this.add.container(0, 0, [shadow, body, nose]).setDepth(20).setVisible(false);
+      this.playerBody = body;
+      this.playerColor = playerColor;
+
+      this.marker = this.add
+        .circle(0, 0, 10, 0xffffff, 0.15)
+        .setStrokeStyle(2, 0xffffff)
+        .setDepth(5)
+        .setVisible(false);
+    }
+
+    // Contorno pulsante na zona do objetivo da missão
+    createBeacon() {
+      this.beacon = this.add
+        .rectangle(0, 0, 100, 100, 0xffffff, 0)
+        .setStrokeStyle(6, 0xffffff, 1)
+        .setDepth(6)
+        .setVisible(false);
+      this.tweens.add({ targets: this.beacon, alpha: 0.25, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+
+    setBeacon(zoneKey) {
+      const zone = zoneKey ? ZONES[zoneKey] : null;
+      const k = zone && zone.seg === this.seg.id && !this.indoor ? zoneKey : null;
+      if (this.beaconKey === k) return;
+      this.beaconKey = k;
+      if (!k) {
+        this.beacon.setVisible(false);
+        return;
+      }
+      const z = ZONES[k];
+      this.beacon.setPosition(z.x + z.w / 2, z.y + z.h / 2).setSize(z.w + 16, z.h + 16).setVisible(true);
+    }
+
+    /* ---------------- INPUT ---------------- */
+    createInput() {
+      const K = Phaser.Input.Keyboard.KeyCodes;
+      this.keys = this.input.keyboard.addKeys({
+        w: K.W, a: K.A, s: K.S, d: K.D,
+        up: K.UP, left: K.LEFT, down: K.DOWN, right: K.RIGHT,
+        e: K.E, space: K.SPACE,
+      });
+
+      if (this.input.mouse) this.input.mouse.disableContextMenu();
+
+      // Clique (PC) ou toque (celular) no mapa: andar até o ponto
+      this.input.on('pointerdown', (pointer) => {
+        if (this.state !== 'foot' || this.busy || this.uiOpen || this.teleporting) return;
+        if (this.input.hitTestPointer(pointer).some((obj) => obj.getData && obj.getData('remotePlayer'))) return;
+        this.setTarget(pointer.worldX, pointer.worldY);
+      });
+    }
+
+    // Área onde o jogador pode andar (fora ou dentro do escritório)
+    walkArea() {
+      const R = PLAYER.radius;
+      if (this.indoor) {
+        return { x0: ROOM_WALK.x0 + R, y0: ROOM_WALK.y0 + R, x1: ROOM_WALK.x1 - R, y1: ROOM_WALK.y1 - R };
+      }
+      const s = this.seg;
+      return { x0: s.ox + R, y0: s.oy + R, x1: s.ox + s.w - R, y1: s.oy + s.h - R };
+    }
+
+    setTarget(x, y) {
+      const A = this.walkArea();
+      this.target = { x: clamp(x, A.x0, A.x1), y: clamp(y, A.y0, A.y1) };
+      this.stuckTime = 0;
+      this.marker.setPosition(this.target.x, this.target.y).setVisible(true);
+    }
+
+    clearTarget() {
+      this.target = null;
+      this.stuckTime = 0;
+      this.marker.setVisible(false);
+    }
+
+    readInput() {
+      const k = this.keys;
+      const m = TC.input;
+      const left = k.a.isDown || k.left.isDown || m.left;
+      const right = k.d.isDown || k.right.isDown || m.right;
+      const up = k.w.isDown || k.up.isDown || m.up;
+      const down = k.s.isDown || k.down.isDown || m.down;
+
+      let action = Phaser.Input.Keyboard.JustDown(k.e) || Phaser.Input.Keyboard.JustDown(k.space);
+      if (TC.consumeAction()) action = true;
+
+      return {
+        left, right, up, down,                                  // para andar a pé
+        throttle: up || m.gas ? 1 : 0,                          // para dirigir
+        brake: down || m.brake ? 1 : 0,
+        steer: clamp((right ? 1 : 0) - (left ? 1 : 0) + m.wheel, -1, 1),
+        action,
+      };
+    }
+
+    /* ---------------- LOOP PRINCIPAL ---------------- */
+    update(time, delta) {
+      const dt = Math.min(delta / 1000, 0.1);
+      TC.ui.update(dt);
+
+      if (this.portalCooldown > 0) this.portalCooldown -= dt;
+      if (this.noticeCooldown > 0) this.noticeCooldown -= dt;
+      if (this.hitCooldown > 0) this.hitCooldown -= dt;
+
+      const frozen = this.uiOpen || this.busy || this.teleporting;
+      let inp = this.readInput(); // sempre lê, para não acumular "teclas pendentes"
+      if (frozen) {
+        inp = { left: 0, right: 0, up: 0, down: 0, throttle: 0, brake: 0, steer: 0, action: false };
+      }
+
+      this.interaction = frozen ? null : this.computeInteraction();
+
+      // durante o fade de teleporte nada se move
+      if (this.teleporting) {
+        this.positionAction();
+        return;
+      }
+
+      if (!this.uiOpen && !this.indoor) this.updateTraffic(dt);
+
+      if (this.state === 'driving') {
+        this.updateTruck(dt, inp, false);
+        if (this.isSharedTruckMode()) {
+          TC.multiplayer.pushTruckState({
+            seg: this.truck.seg,
+            cx: this.truck.cx,
+            cy: this.truck.cy,
+            rx: this.truck.rx,
+            ry: this.truck.ry,
+            heading: this.truck.heading,
+            speed: this.truck.speed,
+            steer: this.truck.steer,
+            brakeLights: !!this.truck.brakeLights,
+            paint: STORE.data.paint,
+            condition: STORE.data.condition,
+          });
+        }
+      } else if (this.isSharedTruckMode()) {
+        const st = TC.multiplayer.getTruckState();
+        if (st && st.driverId && st.driverId !== TC.multiplayer.getLocalId()) {
+          this.applySharedTruckSnapshot(st);
+        } else {
+          this.updateTruck(dt, { throttle: 0, brake: 0, steer: 0 }, true);
+        }
+      } else {
+        // sem motorista: freio de mão e volante volta ao centro
+        this.updateTruck(dt, { throttle: 0, brake: 0, steer: 0 }, true);
+      }
+      if (this.state !== 'driving' && !frozen) {
+        this.updatePlayer(dt, inp);
+      }
+
+      if (inp.action) this.handleAction();
+
+      if (!frozen && !this.indoor) this.updateMission(dt);
+      this.checkPortal();
+      this.refreshTruckLook();
+      this.syncVisuals();
+      this.updateZonesAndHud();
+      this.updateObjectiveUi();
+    }
+
+    // Tráfego NPC: os carros freiam para o caminhão (e para o jogador a pé)
+    updateTraffic(dt) {
+      const t = this.truck;
+      const b = this.blockers;
+      b[0].x = t.cx;
+      b[0].y = t.cy;
+      const foot = this.state === 'foot' && !this.indoor;
+      if (foot) {
+        b[1].x = this.p.x;
+        b[1].y = this.p.y;
+      }
+      this.traffic.update(dt, this.cameras.main.worldView, b, foot ? 2 : 1);
+    }
+
+    /* ---------------- FÍSICA DO CAMINHÃO (Ackermann / bicicleta) ---------------- */
+    updateTruck(dt, inp, parked) {
+      const T = TRUCK;
+      const t = this.truck;
+      const M = STORE.mods(); // upgrades e condição
+      const maxFwd = T.maxFwd * M.maxFwd;
+      const accel = T.accel * M.accel;
+      const brakeF = T.brake * M.brake;
+      let v = t.speed;
+
+      // Área onde o CAMINHÃO está (no modo compartilhado pode ser diferente da área do jogador a pé)
+      const seg = SEGMENTS[t.seg] || this.seg;
+
+      const gas = inp.throttle > 0;
+      const brk = inp.brake > 0;
+      if (!brk) t.reverseLock = false;
+
+      if (parked) {
+        v = approach(v, 0, brakeF * 0.8 * dt);
+      } else if (gas && !brk) {
+        if (v < 0) v = Math.min(0, v + brakeF * dt);                  // freia a ré antes de avançar
+        else v += accel * (1 - 0.6 * (v / maxFwd)) * dt;              // aceleração gradual
+      } else if (brk && !gas) {
+        if (v > 1) {
+          v = Math.max(0, v - brakeF * dt);                           // frenagem
+          t.reverseLock = true;                                       // evita engatar ré sem querer
+        } else if (!t.reverseLock) {
+          v -= T.revAccel * dt;                                       // ré
+        } else {
+          v = approach(v, 0, brakeF * dt);
+        }
+      } else if (gas && brk) {
+        v = approach(v, 0, brakeF * dt);
+      } else {
+        v = approach(v, 0, (T.roll + Math.abs(v) * T.drag) * dt);     // inércia / atrito
+      }
+
+      v = clamp(v, -T.maxRev, maxFwd);
+
+      // Esterço: limitado conforme a velocidade e suavizado
+      const speedRatio = clamp(Math.abs(v) / maxFwd, 0, 1);
+      const maxSteer = lerp(T.steerLow, T.steerHigh * M.steerHigh, speedRatio);
+      const targetSteer = inp.steer * maxSteer;
+      const rate = (inp.steer !== 0 ? T.steerRate * M.steerRate : T.steerReturn) * dt;
+      t.steer = approach(t.steer, targetSteer, rate);
+
+      const prev = { rx: t.rx, ry: t.ry, heading: t.heading };
+
+      // Rotação SÓ muda com a velocidade (v = 0 -> não gira)
+      t.heading += (v / T.wheelbase) * Math.tan(t.steer) * dt;
+
+      // Movimento do eixo traseiro ao longo do heading
+      t.rx += Math.cos(t.heading) * v * dt;
+      t.ry += Math.sin(t.heading) * v * dt;
+
+      let cx = t.rx + Math.cos(t.heading) * T.rearToCenter;
+      let cy = t.ry + Math.sin(t.heading) * T.rearToCenter;
+
+      // Colisão (prédios, árvores, defensas, contêineres e carros NPC): volta ao frame anterior + dano
+      if (COLLISIONS.truck && Math.abs(v) > 0.01) {
+        const hit = this.truckHit(cx, cy, t.heading, seg);
+        if (hit) {
+          t.rx = prev.rx;
+          t.ry = prev.ry;
+          t.heading = prev.heading;
+          cx = t.rx + Math.cos(t.heading) * T.rearToCenter;
+          cy = t.ry + Math.sin(t.heading) * T.rearToCenter;
+          const sp = Math.abs(v);
+          v = -v * 0.2; // pequeno "quique" para trás
+          // carro NPC já atingido há pouco não causa dano de novo
+          const fresh = !hit.car || hit.car.stun <= 0.3;
+          if (hit.car) this.traffic.hit(hit.car);
+          if (sp > 20 && fresh) this.applyDamage((sp / maxFwd) * (hit.car ? 14 : 12));
+        }
+      }
+
+      // Limites do segmento: nas ruas que levam a outra área vira PORTAL (teleporte).
+      // Durante o cooldown pós-teleporte o portal fica desativado (e o limite do mapa vale),
+      // para o caminhão não "vazar" para fora do mapa quando chega virado para uma borda.
+      const MG = 80;
+      const canPortal = this.state === 'driving' && seg.id === this.seg.id && this.portalCooldown <= 0;
+      const hitPortal = canPortal ? this.portalAt(cx, cy) : null;
+      t.portalHit = hitPortal;
+      if (!hitPortal) {
+        const ccx = clamp(cx, seg.ox + MG, seg.ox + seg.w - MG);
+        const ccy = clamp(cy, seg.oy + MG, seg.oy + seg.h - MG);
+        if (ccx !== cx || ccy !== cy) {
+          if (this.state === 'driving' && Math.abs(v) > 60 && this.noticeCooldown <= 0) {
+            this.noticeCooldown = 3;
+            TC.ui.flash(seg.dead, 2600);
+          }
+          v *= 0.6;
+          t.rx += ccx - cx;
+          t.ry += ccy - cy;
+          cx = ccx;
+          cy = ccy;
+        }
+      }
+
+      t.speed = v;
+      t.cx = cx;
+      t.cy = cy;
+      t.brakeLights = brk && v > 1;
+    }
+
+    // Retângulo girado (caminhão) x retângulos alinhados (SAT em 4 eixos).
+    // Testa os sólidos do segmento do caminhão e os carros NPC (só na área atual). Devolve o sólido atingido (ou null).
+    truckHit(cx, cy, heading, seg) {
+      const hx = TRUCK.halfL;
+      const hy = TRUCK.halfW;
+      const cos = Math.cos(heading);
+      const sin = Math.sin(heading);
+      const ac = Math.abs(cos);
+      const as = Math.abs(sin);
+      const ex = ac * hx + as * hy; // meia-extensão do caminhão no eixo X do mundo
+      const ey = as * hx + ac * hy; // ... no eixo Y
+
+      const segId = seg ? seg.id : this.seg.id;
+      const lists = [this.solids[segId] || []];
+      if (segId === this.seg.id && this.traffic && this.traffic.solids) lists.push(this.traffic.solids);
+      for (let n = 0; n < lists.length; n++) {
+        const list = lists[n];
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          const dx = s.cx - cx;
+          const dy = s.cy - cy;
+          const rr = TRUCK_RADIUS + s.r;
+          if (dx * dx + dy * dy > rr * rr) continue;       // rejeição rápida
+          const hw = s.w / 2;
+          const hh = s.h / 2;
+          if (Math.abs(dx) >= ex + hw) continue;           // eixo X
+          if (Math.abs(dy) >= ey + hh) continue;           // eixo Y
+          const du = dx * cos + dy * sin;                   // eixo do caminhão (comprimento)
+          if (Math.abs(du) >= hx + (hw * ac + hh * as)) continue;
+          const dv = -dx * sin + dy * cos;                  // eixo do caminhão (largura)
+          if (Math.abs(dv) >= hy + (hw * as + hh * ac)) continue;
+          return s;
+        }
+      }
+      return null;
+    }
+
+    applyDamage(dmg) {
+      STORE.damage(dmg);
+      this.cameras.main.shake(140, 0.004);
+      if (this.hitCooldown <= 0) {
+        this.hitCooldown = 1.2;
+        TC.ui.flash('Colisão! Condição do caminhão: ' + Math.round(STORE.data.condition) + '%', 1800);
+      }
+    }
+
+    /* ---------------- PORTAIS / TELEPORTE ---------------- */
+    // Devolve o portal atingido (ou null) para a posição (centro do caminhão ou do jogador)
+    portalAt(cx, cy) {
+      const seg = this.seg;
+      const MG = 80;
+      const lx = cx - seg.ox;
+      const ly = cy - seg.oy;
+      for (let i = 0; i < PORTALS.length; i++) {
+        const p = PORTALS[i];
+        if (p.seg !== seg.id) continue;
+        let hit = false;
+        let lat = 0;
+        if (p.edge === 'S') { hit = ly >= seg.h - MG; lat = lx; }
+        else if (p.edge === 'N') { hit = ly <= MG; lat = lx; }
+        else if (p.edge === 'E') { hit = lx >= seg.w - MG; lat = ly; }
+        else { hit = lx <= MG; lat = ly; }
+        if (hit && lat >= p.min && lat <= p.max) return p;
+      }
+      return null;
+    }
+
+    checkPortal() {
+      const t = this.truck;
+      if (this.teleporting || this.busy || this.indoor || this.portalCooldown > 0) return;
+      if (this.state === 'driving' && t.portalHit) {
+        this.startTeleport(t.portalHit, false);
+      } else if (this.state === 'foot') {
+        const p = this.portalAt(this.p.x, this.p.y);
+        if (p) this.startTeleport(p, true);
+      }
+    }
+
+    startTeleport(p, fromFoot) {
+      this.teleporting = true;
+      this.clearTarget();
+      TC.ui.resetInputs();
+      const cam = this.cameras.main;
+      cam.fadeOut(200, 0, 0, 0);
+
+      this.time.delayedCall(230, () => {
+        const t = this.truck;
+        const from = this.seg;
+        const to = SEGMENTS[p.to];
+        const sourceX = fromFoot ? this.p.x : t.cx;
+        const sourceY = fromFoot ? this.p.y : t.cy;
+
+        // Preserva o ponto lateral usado pelo ator que alcançou o portal.
+        const lateralIsX = p.edge === 'N' || p.edge === 'S';
+        const lat = lateralIsX ? sourceX - from.ox : sourceY - from.oy;
+        const off = clamp(lat - (p.min + p.max) / 2, -p.spread, p.spread);
+        let nx = to.ox + p.arrive.x;
+        let ny = to.oy + p.arrive.y;
+        if (p.arrive.axis === 'x') nx += off;
+        else ny += off;
+
+        const hasHeading = typeof p.arrive.heading === 'number';
+        // No modo compartilhado, quem atravessa a pé NÃO leva o caminhão junto (ele continua na área antiga).
+        const moveTruck = !fromFoot || !this.isSharedTruckMode();
+
+        if (moveTruck) {
+          // Dirigindo: mantém o heading (ou usa o do portal). A pé: usa o heading do portal
+          // ou a direção de saída da borda, para o caminhão chegar apontado para dentro da área.
+          if (hasHeading) t.heading = p.arrive.heading;
+          else if (fromFoot) t.heading = EDGE_HEADING[p.edge];
+          t.seg = to.id;
+          t.cx = nx;
+          t.cy = ny;
+          t.rx = nx - Math.cos(t.heading) * TRUCK.rearToCenter;
+          t.ry = ny - Math.sin(t.heading) * TRUCK.rearToCenter;
+        }
+        t.portalHit = null;
+
+        this.setSegment(to);
+        if (fromFoot) {
+          const R = PLAYER.radius;
+          let px;
+          let py;
+          if (moveTruck) {
+            // jogador chega ao lado da porta do caminhão (fora da faixa do portal, senão voltaria sozinho)
+            const side = toWorld(t, TRUCK.door.x, -(TRUCK.halfW + R + 10));
+            px = side.x;
+            py = side.y;
+          } else {
+            px = nx;
+            py = ny;
+          }
+          this.p.setPosition(
+            clamp(px, to.ox + R, to.ox + to.w - R),
+            clamp(py, to.oy + R, to.oy + to.h - R)
+          );
+          this.p.rotation = hasHeading ? p.arrive.heading : EDGE_HEADING[p.edge];
+        }
+        this.syncVisuals();
+        const cameraTarget = fromFoot ? this.p : this.truckView;
+        cam.stopFollow();
+        cam.centerOn(cameraTarget.x, cameraTarget.y);
+        cam.startFollow(cameraTarget, true, 0.08, 0.08);
+        cam.fadeIn(240, 0, 0, 0);
+
+        this.portalCooldown = 1.5;
+        this.teleporting = false;
+        TC.ui.banner(to.name, to.sub);
+      });
+    }
+
+    /* ---------------- MISSÕES ---------------- */
+    truckCorners() {
+      const hx = TRUCK.halfL;
+      const hy = TRUCK.halfW;
+      return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map((c) => toWorld(this.truck, c[0], c[1]));
+    }
+
+    zoneContains(corners, key) {
+      const z = ZONES[key];
+      if (!z || z.seg !== this.seg.id) return false;
+      // caminhão em outra área (modo compartilhado) nunca está nas zonas desta área
+      if ((this.truck.seg || this.seg.id) !== this.seg.id) return false;
+      const tol = ZONE_TOL;
+      return corners.every(
+        (pt) => pt.x >= z.x - tol && pt.x <= z.x + z.w + tol && pt.y >= z.y - tol && pt.y <= z.y + z.h + tol
+      );
+    }
+
+    updateMission(dt) {
+      const m = STORE.data.mission;
+      if (!m) {
+        this.dwell = 0;
+        return;
+      }
+      const c = STORE.contract(m.id);
+      if (!c) {
+        this.dwell = 0;
+        return;
+      }
+      const zoneKey = m.stage === 'pickup' ? 'cargo' : c.to;
+      const inZone = this.zoneContains(this.truckCorners(), zoneKey);
+      const stopped = Math.abs(this.truck.speed) < 6;
+
+      if (m.stage === 'transit') {
+        m.timeLeft -= dt;
+        STORE.markDirty();
+      }
+
+      if (inZone && stopped) this.dwell += dt;
+      else this.dwell = Math.max(0, this.dwell - dt * 2);
+
+      if (this.dwell >= DWELL_TIME) {
+        this.dwell = 0;
+        if (m.stage === 'pickup') {
+          m.stage = 'transit';
+          m.timeLeft = c.time;
+          m.damage = 0;
+          if (TC.multiplayer && TC.multiplayer.isSharedMissions && TC.multiplayer.isSharedMissions()) {
+            TC.multiplayer.syncMission(m, 'pickup');
+          }
+          STORE.touch();
+          TC.ui.flash('Carga carregada! Siga para ' + STORE.DEST[c.to].name + '.', 3400);
+        } else {
+          const res = STORE.completeMission();
+          if (res) this.showSummary(res);
+        }
+      }
+    }
+
+    showSummary(res) {
+      const f = STORE.fmt;
+      let html =
+        '<div class="sum-card">' +
+          '<div class="sum-head">ENTREGA CONCLUÍDA</div>' +
+          '<div class="sum-title">' + res.title + '</div><dl>' +
+          '<div><dt>Pagamento base</dt><dd>' + f(res.base) + '</dd></div>';
+      if (res.bonus) html += '<div class="plus"><dt>Bônus de rapidez</dt><dd>+ ' + f(res.bonus) + '</dd></div>';
+      if (res.late) html += '<div class="minus"><dt>Atraso na entrega</dt><dd>- ' + f(res.late) + '</dd></div>';
+      if (res.dmg) html += '<div class="minus"><dt>Carga avariada</dt><dd>- ' + f(res.dmg) + '</dd></div>';
+      html += '<div class="total"><dt>Total recebido</dt><dd>' + f(res.total) + '</dd></div></dl>';
+      if (res.levelUp) html += '<div class="sum-level">Sua transportadora subiu para o nível ' + res.level + '! Novos contratos liberados.</div>';
+      html += '<button class="btn primary" data-close>Continuar</button></div>';
+      TC.ui.showSummary(html);
+    }
+
+    // Seta de navegação para o objetivo (entre áreas, aponta para a saída certa)
+    navInfo(zoneKey) {
+      const z = ZONES[zoneKey];
+      if (!z) return null;
+      const ref = this.state === 'driving' ? { x: this.truck.cx, y: this.truck.cy } : { x: this.p.x, y: this.p.y };
+      let tx;
+      let ty;
+      let exit = false;
+      if (z.seg === this.seg.id) {
+        tx = z.x + z.w / 2;
+        ty = z.y + z.h / 2;
+      } else {
+        const hop = nextHop(this.seg.id, z.seg);
+        if (!hop) return null;
+        let best = null;
+        let bd = Infinity;
+        PORTALS.forEach((p) => {
+          if (p.seg !== this.seg.id || p.to !== hop) return;
+          const pt = portalPoint(p);
+          const d = Math.hypot(pt.x - ref.x, pt.y - ref.y);
+          if (d < bd) { bd = d; best = pt; }
+        });
+        if (!best) return null;
+        tx = best.x;
+        ty = best.y;
+        exit = true;
+      }
+      const dist = Math.hypot(tx - ref.x, ty - ref.y);
+      return { angle: Math.atan2(ty - ref.y, tx - ref.x), dist: (exit ? 'Saída ' : '') + fmtDist(dist) };
+    }
+
+    updateObjectiveUi() {
+      TC.ui.setMoney(Math.round(STORE.data.money).toLocaleString('pt-BR'));
+
+      const m = STORE.data.mission;
+      if (!m) {
+        TC.ui.setMission(null);
+        TC.ui.setNav(null);
+        this.setBeacon(null);
+        return;
+      }
+      const c = STORE.contract(m.id);
+      if (!c) {
+        TC.ui.setMission(null);
+        TC.ui.setNav(null);
+        this.setBeacon(null);
+        return;
+      }
+      const pickup = m.stage === 'pickup';
+      const zoneKey = pickup ? 'cargo' : c.to;
+      const dest = STORE.DEST[c.to];
+
+      let time;
+      let cls = '';
+      if (pickup) {
+        time = 'Prazo ' + fmtTime(c.time);
+      } else if (m.timeLeft < 0) {
+        time = 'ATRASADO ' + fmtTime(-m.timeLeft);
+        cls = 'late';
+      } else {
+        time = fmtTime(m.timeLeft);
+        if (m.timeLeft < 20) cls = 'warn';
+      }
+
+      TC.ui.setMission({
+        title: c.title,
+        step: pickup ? '1/2 · Pare na Zona de Carga para carregar' : '2/2 · Entregue em ' + dest.name,
+        time: time,
+        timeClass: cls,
+        progress: this.dwell > 0.05 ? this.dwell / DWELL_TIME : null,
+        progressLabel: pickup ? 'Carregando…' : 'Descarregando…',
+      });
+
+      if (this.indoor) {
+        TC.ui.setNav(null);
+        this.setBeacon(null);
+      } else {
+        TC.ui.setNav(this.navInfo(zoneKey));
+        this.setBeacon(zoneKey);
+      }
+    }
+
+    /* ---------------- PERSONAGEM A PÉ ---------------- */
+    updatePlayer(dt, inp) {
+      const p = this.p;
+      const A = this.walkArea();
+      const ox = p.x;
+      const oy = p.y;
+
+      let dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      let dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+      let step = PLAYER.speed * dt;
+      let moving = false;
+
+      if (dx || dy) {
+        // teclado/D-pad cancela o "clicar para andar"
+        this.clearTarget();
+        const len = Math.hypot(dx, dy);
+        dx /= len;
+        dy /= len;
+        moving = true;
+      } else if (this.target) {
+        const tx = this.target.x - p.x;
+        const ty = this.target.y - p.y;
+        const dist = Math.hypot(tx, ty);
+        if (dist < 4) {
+          this.clearTarget();
+        } else {
+          dx = tx / dist;
+          dy = ty / dist;
+          step = Math.min(step, dist);
+          moving = true;
+        }
+      }
+
+      if (moving) {
+        p.x += dx * step;
+        p.y += dy * step;
+        p.rotation = Phaser.Math.Angle.RotateTo(p.rotation, Math.atan2(dy, dx), 14 * dt);
+      }
+
+      if (!this.indoor) this.pushPlayerOutOfTruck();
+      if (COLLISIONS.player) this.collidePlayerSolids();
+      p.x = clamp(p.x, A.x0, A.x1);
+      p.y = clamp(p.y, A.y0, A.y1);
+
+      // se o alvo está bloqueado (ex.: dentro do caminhão/prédio), desiste
+      if (this.target) {
+        const moved = Math.hypot(p.x - ox, p.y - oy);
+        if (moved < step * 0.3) {
+          this.stuckTime += dt;
+          if (this.stuckTime > 0.35) this.clearTarget();
+        } else {
+          this.stuckTime = 0;
+        }
+      }
+    }
+
+    // O personagem não atravessa o caminhão (círculo x retângulo girado)
+    pushPlayerOutOfTruck() {
+      const t = this.truck;
+      const p = this.p;
+      // caminhão em outra área (modo compartilhado): nada a empurrar
+      if ((t.seg || this.seg.id) !== this.seg.id) return;
+      const R = PLAYER.radius;
+      const cos = Math.cos(t.heading);
+      const sin = Math.sin(t.heading);
+
+      const rx = p.x - t.cx;
+      const ry = p.y - t.cy;
+      let lx = rx * cos + ry * sin;
+      let ly = -rx * sin + ry * cos;
+
+      const hx = TRUCK.halfL;
+      const hy = TRUCK.halfW;
+      const qx = clamp(lx, -hx, hx);
+      const qy = clamp(ly, -hy, hy);
+      const ddx = lx - qx;
+      const ddy = ly - qy;
+      const dist = Math.hypot(ddx, ddy);
+      if (dist >= R) return;
+
+      if (dist > 1e-4) {
+        const k = (R - dist) / dist;
+        lx += ddx * k;
+        ly += ddy * k;
+      } else {
+        const px = hx - Math.abs(lx);
+        const py = hy - Math.abs(ly);
+        if (px < py) lx = Math.sign(lx || 1) * (hx + R);
+        else ly = Math.sign(ly || 1) * (hy + R);
+      }
+
+      p.x = t.cx + lx * cos - ly * sin;
+      p.y = t.cy + lx * sin + ly * cos;
+    }
+
+    // Jogador x objetos sólidos do segmento (ou móveis da sala)
+    collidePlayerSolids() {
+      const p = this.p;
+      const R = PLAYER.radius;
+      const list = this.indoor ? this.inSolids : this.solids[this.seg.id];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const qx = clamp(p.x, s.x, s.x + s.w);
+        const qy = clamp(p.y, s.y, s.y + s.h);
+        const dx = p.x - qx;
+        const dy = p.y - qy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= R * R) continue;
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const k = (R - d) / d;
+          p.x += dx * k;
+          p.y += dy * k;
+        } else {
+          const l = p.x - s.x, r = s.x + s.w - p.x, tp = p.y - s.y, b = s.y + s.h - p.y;
+          const m = Math.min(l, r, tp, b);
+          if (m === l) p.x = s.x - R;
+          else if (m === r) p.x = s.x + s.w + R;
+          else if (m === tp) p.y = s.y - R;
+          else p.y = s.y + s.h + R;
+        }
+      }
+    }
+
+    /* ---------------- INTERAÇÕES CONTEXTUAIS ---------------- */
+    doorWorld() {
+      return toWorld(this.truck, TRUCK.door.x, TRUCK.door.y);
+    }
+
+    // Decide qual interação está disponível AGORA (ou null = botão oculto)
+    computeInteraction() {
+      const t = this.truck;
+      const p = this.p;
+
+      if (this.state === 'driving') {
+        if (Math.abs(t.speed) > TRUCK.exitMaxSpeed) return null; // em movimento: sem botão
+        return { id: 'truck-exit', label: 'Sair do Caminhão' };
+      }
+
+      const cands = [];
+      if (!this.indoor) {
+        const truckSeg = this.truck.seg || 'city';
+        const sameSegAsTruck = !this.isSharedTruckMode() || truckSeg === this.seg.id;
+        if (this.hasPersonalTruck() && sameSegAsTruck) {
+          const d = this.doorWorld();
+          const canDrive = !this.isSharedTruckMode() || TC.multiplayer.canDriveTruck();
+          cands.push({
+            id: 'truck-enter',
+            label: canDrive ? 'Entrar no Caminhão' : 'Dirigido por ' + TC.multiplayer.getDriverName(),
+            x: d.x,
+            y: d.y,
+            r: PLAYER.enterDist,
+          });
+        }
+        if (this.seg.id === 'city') {
+          cands.push({ id: 'office-enter', label: 'Entrar no Prédio', x: OFFICE_DOOR.x, y: OFFICE_DOOR.y, r: OFFICE_DOOR.r });
+        }
+      } else {
+        cands.push({ id: 'pc-use', label: 'Usar Computador', x: ROOM_PC.x, y: ROOM_PC.y, r: ROOM_PC.r });
+        cands.push({ id: 'office-exit', label: 'Sair do Prédio', x: ROOM_EXIT.x, y: ROOM_EXIT.y, r: ROOM_EXIT.r });
+      }
+
+      let best = null;
+      let bestD = Infinity;
+      cands.forEach((c) => {
+        const d = Phaser.Math.Distance.Between(p.x, p.y, c.x, c.y);
+        if (d <= c.r && d < bestD) { best = c; bestD = d; }
+      });
+      if (!best) return null;
+      return { id: best.id, label: best.label };
+    }
+
+    // O botão contextual é FIXO no canto inferior direito (CSS). Aqui só liga/desliga.
+    positionAction() {
+      const it = this.interaction;
+      TC.ui.setAction(it ? { label: it.label } : null);
+    }
+
+    handleAction() {
+      const it = this.interaction;
+      if (it) { this.perform(it.id); return; }
+      if (this.state === 'driving') TC.ui.flash('Reduza a velocidade para sair do caminhão.');
+      else if (this.indoor) TC.ui.flash('Aproxime-se do computador ou da porta.');
+      else TC.ui.flash('Chegue perto da porta do caminhão ou do escritório.');
+    }
+
+    perform(id) {
+      switch (id) {
+        case 'truck-exit': this.tryExit(); break;
+        case 'truck-enter': this.tryEnter(); break;
+        case 'office-enter': this.enterBuilding(); break;
+        case 'office-exit': this.exitBuilding(); break;
+        case 'pc-use': this.openComputer(); break;
+        default: break;
+      }
+    }
+
+    /* ---------------- ENTRAR / SAIR DO CAMINHÃO ---------------- */
+    tryExit() {
+      const t = this.truck;
+      if (Math.abs(t.speed) > TRUCK.exitMaxSpeed) {
+        TC.ui.flash('Reduza a velocidade para sair do caminhão.');
+        return;
+      }
+      const R = PLAYER.radius;
+      const A = this.walkArea();
+      const pos = toWorld(t, TRUCK.door.x, -(TRUCK.halfW + R + 10));
+      this.p.setPosition(clamp(pos.x, A.x0, A.x1), clamp(pos.y, A.y0, A.y1));
+      this.p.rotation = t.heading - Math.PI / 2; // olhando para fora da porta
+      this.p.setVisible(true);
+
+      this.state = 'foot';
+      this.clearTarget();
+      this.cameras.main.startFollow(this.p, true, 0.08, 0.08);
+      TC.ui.setDriving(false);
+      // libera o caminhão para outros jogadores (se o módulo multiplayer oferecer a função)
+      if (this.isSharedTruckMode() && TC.multiplayer.releaseTruck) TC.multiplayer.releaseTruck();
+    }
+
+    tryEnter() {
+      if (!this.hasPersonalTruck()) {
+        TC.ui.flash('Compre seu caminhão pessoal na loja do escritório.');
+        return;
+      }
+      if (this.isSharedTruckMode() && !TC.multiplayer.claimTruck()) {
+        TC.ui.flash('O caminhão já está sendo dirigido por ' + TC.multiplayer.getDriverName() + '.');
+        return;
+      }
+      this.state = 'driving';
+      this.p.setVisible(false);
+      this.clearTarget();
+      this.cameras.main.startFollow(this.truckView, true, 0.08, 0.08);
+      TC.ui.setDriving(true);
+    }
+
+    /* ---------------- ESCRITÓRIO: ENTRAR / SAIR (fade) ---------------- */
+    enterBuilding() {
+      this.busy = true;
+      this.clearTarget();
+      const cam = this.cameras.main;
+      cam.fadeOut(220, 0, 0, 0);
+      this.time.delayedCall(240, () => {
+        this.indoor = true;
+        const slot = TC.multiplayer && TC.multiplayer.getSpawnIndex
+          ? clamp(TC.multiplayer.getSpawnIndex(), 0, ROOM_SPAWNS.length - 1)
+          : 0;
+        this.p.setPosition(ROOM_SPAWNS[slot].x, ROOM_SPAWNS[slot].y);
+        this.p.rotation = -Math.PI / 2; // entrou olhando para o fundo da sala
+        cam.stopFollow();
+        cam.removeBounds();
+        cam.setBackgroundColor('#0d1117');
+        this.applyZoom();
+        // sem isto a câmera ficava parada na cidade e a sala (em 6000,6000) não aparecia
+        cam.centerOn(ROOM.x + ROOM.w / 2, ROOM.y + ROOM.h / 2);
+        TC.ui.resetInputs();
+        cam.fadeIn(260, 0, 0, 0);
+        this.busy = false;
+      });
+    }
+
+    exitBuilding() {
+      this.busy = true;
+      this.clearTarget();
+      const cam = this.cameras.main;
+      cam.fadeOut(220, 0, 0, 0);
+      this.time.delayedCall(240, () => {
+        this.indoor = false;
+        this.p.setPosition(OFFICE_EXIT.x, OFFICE_EXIT.y);
+        this.p.rotation = Math.PI / 2; // saiu olhando para a rua
+        cam.setBackgroundColor('#1d2b20');
+        this.applyBounds();
+        this.applyZoom();
+        cam.centerOn(this.p.x, this.p.y);
+        cam.startFollow(this.p, true, 0.08, 0.08);
+        TC.ui.resetInputs();
+        cam.fadeIn(260, 0, 0, 0);
+        this.busy = false;
+      });
+    }
+
+    /* ---------------- COMPUTADOR ---------------- */
+    openComputer() {
+      this.uiOpen = true;
+      this.clearTarget();
+      this.input.keyboard.enabled = false; // WASD/E não mexem no jogo enquanto o sistema está aberto
+      TC.ui.resetInputs();
+      const before = STORE.data.mission ? STORE.data.mission.id : null;
+      TC.pc.open(() => {
+        this.uiOpen = false;
+        this.input.keyboard.enabled = true;
+        this.input.keyboard.resetKeys();
+        TC.consumeAction();
+        this.refreshTruckLook();
+        const after = STORE.data.mission ? STORE.data.mission.id : null;
+        if (!before && after) TC.ui.flash('Contrato aceito! Vá até a Zona de Carga (amarela).', 3400);
+        else if (before && !after) TC.ui.flash('Contrato cancelado.', 2000);
+      });
+    }
+
+    /* ---------------- VISUAL / HUD ---------------- */
+    syncVisuals() {
+      const t = this.truck;
+      this.truckView.setPosition(t.cx, t.cy).setRotation(t.heading);
+
+      // rodas dianteiras mostram para onde está esterçando
+      this.wheelFL.rotation = t.steer;
+      this.wheelFR.rotation = t.steer;
+
+      const tail = t.brakeLights ? 0xff2a2a : 0x6b0000;
+      this.tailL.setFillStyle(tail);
+      this.tailR.setFillStyle(tail);
+    }
+
+    updateZonesAndHud() {
+      const t = this.truck;
+      const corners = this.truckCorners();
+
+      let status = '';
+      ZONE_KEYS.forEach((key) => {
+        const inside = this.zoneContains(corners, key);
+        if (inside !== !!this.zoneInside[key]) {
+          this.zoneInside[key] = inside;
+          this.drawZone(key, inside);
+        }
+        if (inside) {
+          status = (Math.abs(t.speed) < 5 ? 'ESTACIONADO: ' : 'Na ') + ZONES[key].label;
+        }
+      });
+
+      let line;
+      if (this.indoor) {
+        line = 'Escritório';
+        status = '';
+      } else if (this.state === 'driving') {
+        const kmh = Math.round(Math.abs(t.speed) / 4);
+        const gear = t.speed < -1 ? 'R' : Math.abs(t.speed) < 1 ? 'N' : 'D';
+        const steerDeg = Math.round(Phaser.Math.RadToDeg(t.steer));
+        const cond = Math.round(STORE.data.condition);
+        line = (this.seg.id === 'city' ? '' : this.seg.name + ' · ') + kmh + ' km/h · ' + gear + ' · ' + steerDeg + '°';
+        if (cond < 60) line += ' · Cond. ' + cond + '%';
+      } else {
+        line = this.seg.id === 'city' ? 'A pé' : 'A pé · ' + this.seg.name;
+      }
+      TC.ui.setHud(line, status);
+
+      this.positionAction();
+    }
+  }
+
+  /* ================= INICIALIZAÇÃO ================= */
+  TC.startGame = function () {
+    configureMapForDifficulty(TC.difficulty && TC.difficulty.id);
+    new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: 'game-container',
+      backgroundColor: '#1d2b20',
+      scale: {
+        mode: Phaser.Scale.RESIZE,
+        width: '100%',
+        height: '100%',
+      },
+      input: { activePointers: 3 },
+      scene: [WorldScene],
+    });
+  };
+})();
