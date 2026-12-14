@@ -4,334 +4,207 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <title>Trucker City — Simulador de Caminhão &amp; Empresa</title>
-<link rel="stylesheet" href="css/game.css" />
-<link rel="stylesheet" href="css/pc.css" />
-<link rel="stylesheet" href="css/phone.css" />
+<link rel="stylesheet" href="css/style.css" />
+<link rel="stylesheet" href="css/extra.css" />
+<link rel="stylesheet" href="css/fleet.css" />
+<link rel="stylesheet" href="css/story.css" />
 </head>
 <body>
-<div id="app">
-  <canvas id="game"></canvas>
-
-  <div id="hud">
-    <div id="hud-top">
-      <div class="badge" id="b-company">
-        <span class="dot"></span>
-        <span id="company-name">Minha Transportadora</span>
-      </div>
-      <div class="badge" id="b-money">
-        <span class="lbl">SALDO</span>
-        <span class="val" id="money-val">$ 5.000</span>
-      </div>
-      <div class="badge" id="b-mission">
-        <span class="lbl">CONTRATO</span>
-        <span class="val" id="mission-val">Nenhum ativo</span>
-      </div>
-      <div class="badge" id="b-mp-status" style="display:none">
-        <span class="dot"></span>
-        <span id="mp-status-val">Sala</span>
-      </div>
-    </div>
-
-    <div id="hud-bottom">
-      <div id="speedo">
-        <div id="speed-num">0</div>
-        <div id="speed-unit">KM/H</div>
-        <div id="gear-ind">N</div>
-      </div>
-      <div id="hint">WASD / Setas para dirigir · E entrar/sair · C câmera · P PC · M mapa · F lanterna · H buzina</div>
-    </div>
+<div id="setup">
+  <div class="panel" id="step-device">
+    <h1>TRUCK CITY</h1>
+    <p class="question">Como você vai jogar?</p>
+    <button class="big" type="button" data-device="pc">Computador</button>
+    <button class="big" type="button" data-device="mobile">Celular / Tablet</button>
   </div>
 
-  <!-- Botões rápidos no canto superior direito -->
-  <div id="top-actions">
-    <button id="btn-mp" class="hud-btn" title="Multiplayer P2P (U)">
-      <span class="ic">👥</span>
-      <span class="tx">Sala</span>
-    </button>
-    <button id="btn-phone" class="hud-btn" title="Celular (Tab / B)">
-      <span class="ic">📱</span>
-      <span class="tx">Celular</span>
-      <span class="badge-dot" id="phone-dot"></span>
-    </button>
-    <button id="btn-map" class="hud-btn" title="Mapa da Cidade (M)">
-      <span class="ic">🗺️</span>
-      <span class="tx">Mapa</span>
-    </button>
-    <button id="btn-pc" class="hud-btn" title="Computador da Empresa (P)">
-      <span class="ic">💻</span>
-      <span class="tx">PC</span>
-    </button>
+  <div class="panel hidden" id="step-mobile">
+    <h1>CONTROLES</h1>
+    <p class="question">Escolha o modo no celular</p>
+    <button class="big" type="button" data-mode="buttons">Botões direcionais</button>
+    <button class="big" type="button" data-mode="wheel">Volante + pedais</button>
+    <button class="ghost" type="button" id="btn-back">Voltar</button>
   </div>
 
-  <!-- Aviso de contexto (entrar no caminhão, abrir PC, interagir) -->
-  <div id="prompt">
-    <span class="key" id="prompt-key">E</span>
-    <span id="prompt-text">Entrar no Caminhão</span>
+  <div class="panel hidden" id="step-profile">
+    <h1>PERFIL</h1>
+    <p class="question">Configure seu jogador e construtora</p>
+    <input id="profile-player" type="text" maxlength="24" placeholder="Nome do jogador" />
+    <input id="profile-company" type="text" maxlength="24" placeholder="Nome da transportadora" />
+    <fieldset id="profile-colors"></fieldset>
+    <button class="big" type="button" id="btn-profile-save">Continuar</button>
+    <button class="ghost" type="button" id="btn-profile-back">Voltar</button>
   </div>
 
-  <!-- Mensagem central temporária -->
-  <div id="flash"></div>
-
-  <!-- Controles Touch (exibidos automaticamente em dispositivos touch ou tela estreita) -->
-  <div id="touch-controls">
-    <div id="touch-steer">
-      <button class="t-btn" id="t-left" aria-label="Esquerda">◀</button>
-      <button class="t-btn" id="t-right" aria-label="Direita">▶</button>
-    </div>
-    <div id="touch-pedals">
-      <button class="t-btn" id="t-brake" aria-label="Freio / Ré">FREIO</button>
-      <button class="t-btn primary" id="t-gas" aria-label="Acelerar">GÁS</button>
-    </div>
-    <div id="touch-actions">
-      <button class="t-btn small" id="t-use">E</button>
-      <button class="t-btn small" id="t-cam">CAM</button>
-      <button class="t-btn small" id="t-horn">📯</button>
-    </div>
+  <div class="panel hidden" id="step-game-mode">
+    <h1>MODO DE JOGO</h1>
+    <p class="question">Escolha como quer jogar</p>
+    <button class="big selected" type="button" data-game-mode="adventure">Modo carreira solo</button>
+    <button class="big" type="button" data-game-mode="multiplayer">Multiplayer</button>
+    <p id="mode-copy"><b>Modo clássico solo</b><span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span></p>
+    <button class="big" type="button" id="btn-mode-continue">Avançar</button>
+    <button class="ghost" type="button" id="btn-mode-back">Voltar</button>
   </div>
 
-  <!-- Modal Multiplayer P2P (PeerJS) -->
-  <div id="mp-modal" class="modal" aria-hidden="true">
-    <div class="mp-window">
-      <div class="mp-top">
-        <div class="mp-title">
-          <span class="mp-led"></span>
-          <span>MULTIPLAYER P2P</span>
-          <span class="mp-sub" id="mp-conn-label">Offline</span>
-        </div>
-        <button id="mp-close" class="mp-x" title="Fechar (Esc)">✕</button>
-      </div>
-      <div id="mp-body" class="mp-body"></div>
-    </div>
+  <div class="panel hidden" id="step-multiplayer">
+    <h1>MULTIPLAYER</h1>
+    <p class="question">Sala multiplayer</p>
+    <button class="ghost" type="button" id="btn-mp-back">Voltar</button>
   </div>
 
-  <!-- Computador da Empresa (OS de janela) -->
-  <div id="pc-modal" class="modal" aria-hidden="true">
-    <div id="pc-window">
-      <div id="pc-titlebar">
-        <div id="pc-title">
-          <span class="pc-led"></span>
-          <span id="pc-os-name">TRUCKER-OS v2.4</span>
-          <span id="pc-sub">Terminal da Empresa</span>
-        </div>
-        <div id="pc-win-btns">
-          <button id="pc-minimize" title="Minimizar">─</button>
-          <button id="pc-close" title="Fechar (Esc)">✕</button>
-        </div>
-      </div>
-      <div id="pc-body">
-        <div id="pc-sidebar"></div>
-        <div id="pc-main"></div>
-      </div>
-      <div id="pc-statusbar">
-        <span id="pc-status-left">Pronto</span>
-        <span id="pc-status-right"></span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Celular do Motorista -->
-  <div id="phone-modal" class="modal phone-backdrop" aria-hidden="true">
-    <div id="phone-device">
-      <div id="phone-notch">
-        <span id="phone-clock">08:00</span>
-        <span class="phone-island"></span>
-        <span id="phone-sig">5G · 100%</span>
-      </div>
-      <div id="phone-screen"></div>
-      <div id="phone-home-bar">
-        <button id="phone-home-btn" title="Tela inicial"></button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Mapa da Cidade -->
-  <div id="map-modal" class="modal" aria-hidden="true">
-    <div id="map-card">
-      <div id="map-header">
-        <span>Mapa da Rota &amp; Cidade</span>
-        <button id="map-close">✕</button>
-      </div>
-      <canvas id="map-canvas" width="760" height="460"></canvas>
-      <div id="map-legend">
-        <span><i style="background:#38bdf8"></i>Você</span>
-        <span><i style="background:#f59e0b"></i>Caminhão</span>
-        <span><i style="background:#34d399"></i>Coleta</span>
-        <span><i style="background:#f87171"></i>Entrega</span>
-        <span><i style="background:#a78bfa"></i>Escritório / Garagem</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal de Relatório de Contrato Concluído / Falho -->
-  <div id="result-modal" class="modal" aria-hidden="true">
-    <div id="result-card">
-      <h2 id="res-title">Contrato Concluído!</h2>
-      <p id="res-sub">Carga entregue com sucesso.</p>
-      <div id="res-rows"></div>
-      <button id="res-ok" class="btn primary">Continuar</button>
-    </div>
+  <div class="panel hidden" id="step-difficulty">
+    <h1>DIFICULDADE</h1>
+    <p class="question">Escolha a dificuldade</p>
+    <button class="big" type="button" data-diff="easy">Fácil</button>
+    <span class="diff-tag hidden" data-for="easy"></span>
+    <button class="big" type="button" data-diff="medium">Médio</button>
+    <span class="diff-tag hidden" data-for="medium"></span>
+    <button class="big" type="button" data-diff="hard">Difícil</button>
+    <span class="diff-tag hidden" data-for="hard"></span>
+    <button class="ghost" type="button" id="btn-diff-back">Voltar</button>
   </div>
 </div>
 
-<!-- Carrega PeerJS para multiplayer P2P real entre navegadores -->
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<div id="game-container"></div>
 
-<script src="js/noise.js"></script>
-<script src="js/audio.js"></script>
+<div id="hud" class="hidden">
+  <div id="hud-box">
+    <div id="hud-money"><span class="coin">$</span><span id="money-val">5.000</span></div>
+    <div id="hud-line"></div>
+    <div id="hud-status"></div>
+    <div id="hud-help"></div>
+  </div>
+
+  <div id="mission-box" class="hidden">
+    <div class="m-head">
+      <span class="m-tag">CONTRATO</span>
+      <span class="m-time" id="m-time"></span>
+    </div>
+    <div id="m-title"></div>
+    <div id="m-step"></div>
+    <div id="m-prog" class="hidden">
+      <div class="bar"><i id="m-prog-bar"></i></div>
+      <span id="m-prog-label"></span>
+    </div>
+    <div id="m-nav" class="hidden">
+      <svg id="nav-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2L19 20L12 15.5L5 20L12 2Z" />
+      </svg>
+      <span id="nav-dist"></span>
+    </div>
+  </div>
+
+  <div id="banner">
+    <div id="banner-title"></div>
+    <div id="banner-sub"></div>
+  </div>
+
+  <div id="summary" class="hidden"></div>
+  <div id="hud-msg"></div>
+</div>
+
+<div id="controls" class="hidden">
+  <div id="dpad">
+    <button class="ctl" type="button" data-hold="up">▲</button>
+    <button class="ctl" type="button" data-hold="left">◀</button>
+    <button class="ctl" type="button" data-hold="right">▶</button>
+    <button class="ctl" type="button" data-hold="down">▼</button>
+  </div>
+
+  <div id="wheel-wrap">
+    <div id="wheel">
+      <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="8">
+        <circle cx="60" cy="60" r="46" />
+        <circle cx="60" cy="60" r="14" fill="currentColor" stroke="none" />
+        <line x1="14" y1="60" x2="46" y2="60" />
+        <line x1="74" y1="60" x2="106" y2="60" />
+        <line x1="60" y1="74" x2="60" y2="106" />
+      </svg>
+    </div>
+  </div>
+
+  <div id="pedals">
+    <button class="ctl pedal" type="button" id="pedal-brake" data-hold="down">FREIO</button>
+    <button class="ctl pedal" type="button" id="pedal-gas" data-hold="up">GÁS</button>
+  </div>
+</div>
+
+<button id="btn-action" type="button">
+  <span class="key">E</span>
+  <span id="action-label">Ação</span>
+</button>
+
+<button id="btn-phone" type="button" class="hidden" title="Celular">📱</button>
+
+<div id="pc-ui" class="hidden">
+  <div id="os">
+    <div id="os-top">
+      <div class="os-brand">
+        <span class="os-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+            <rect x="3" y="4" width="18" height="14" rx="2" />
+            <path d="M8 20h8" />
+          </svg>
+        </span>
+        <b>TRUCK-OS</b>
+        <span id="os-company"></span>
+      </div>
+      <div class="os-tray">
+        <span class="chip" id="os-money">$ 5.000</span>
+        <span class="chip" id="os-clock">08:00</span>
+        <button class="os-power" type="button" data-act="power" title="Desligar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3v9" />
+            <path d="M6.4 6.4a8 8 0 1 0 11.2 0" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="os-desktop">
+      <div id="os-icons"></div>
+      <div id="os-widgets"></div>
+    </div>
+
+    <div id="os-window" class="hidden">
+      <div id="win-bar">
+        <span id="win-ico"></span>
+        <span id="win-title"></span>
+        <button class="win-btn" type="button" data-act="desktop" title="Fechar">✕</button>
+      </div>
+      <div id="win-body"></div>
+    </div>
+
+    <div id="os-dock">
+      <button class="dock-btn" type="button" data-act="desktop" title="Área de trabalho">
+        <span class="tile tone-blue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="13" rx="2" />
+            <path d="M8 20h8" />
+          </svg>
+        </span>
+        <span class="dlbl">Início</span>
+      </button>
+      <div id="dock-apps"></div>
+    </div>
+
+    <div id="os-toast"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+<script src="js/controls.js"></script>
 <script src="js/store.js"></script>
+<script src="js/art.js"></script>
+<script src="js/art2.js"></script>
+<script src="js/traffic.js"></script>
+<script src="js/convoy.js"></script>
+<script src="js/fleet.js"></script>
+<script src="js/quest.js"></script>
+<script src="js/basement.js"></script>
+<script src="js/content.js"></script>
 <script src="js/multiplayer.js"></script>
-<script src="js/world.js"></script>
-<script src="js/map.js"></script>
 <script src="js/pc.js"></script>
-<script src="js/phone.js"></script>
 <script src="js/game.js"></script>
-<script>
-window.addEventListener('DOMContentLoaded', () => {
-  const G = window.TC.game;
-  G.init();
-
-  const pcModal = document.getElementById('pc-modal');
-  const mapModal = document.getElementById('map-modal');
-  const phoneModal = document.getElementById('phone-modal');
-  const mpModal = document.getElementById('mp-modal');
-  const resultModal = document.getElementById('result-modal');
-
-  function anyModalOpen() {
-    return [pcModal, mapModal, phoneModal, mpModal, resultModal].some(m => m.classList.contains('open'));
-  }
-
-  function openPC() {
-    if (mapModal.classList.contains('open') || phoneModal.classList.contains('open') || mpModal.classList.contains('open')) return;
-    pcModal.classList.add('open');
-    G.setPaused(true);
-    window.TC.pc.open();
-  }
-  function closePC() {
-    pcModal.classList.remove('open');
-    window.TC.pc.close();
-    if (!anyModalOpen()) G.setPaused(false);
-  }
-
-  function openPhone() {
-    if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || mpModal.classList.contains('open')) return;
-    phoneModal.classList.add('open');
-    G.setPaused(true);
-    window.TC.phone.open();
-  }
-  function closePhone() {
-    phoneModal.classList.remove('open');
-    window.TC.phone.close();
-    if (!anyModalOpen()) G.setPaused(false);
-  }
-
-  function openMP() {
-    if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || phoneModal.classList.contains('open')) return;
-    mpModal.classList.add('open');
-    G.setPaused(true);
-    if (window.TC.multiplayer) window.TC.multiplayer.open();
-  }
-  function closeMP() {
-    mpModal.classList.remove('open');
-    if (window.TC.multiplayer) window.TC.multiplayer.close();
-    if (!anyModalOpen()) G.setPaused(false);
-  }
-
-  function openMap() {
-    if (pcModal.classList.contains('open') || phoneModal.classList.contains('open') || mpModal.classList.contains('open')) return;
-    mapModal.classList.add('open');
-    G.setPaused(true);
-    window.TC.map.draw(G);
-  }
-  function closeMap() {
-    mapModal.classList.remove('open');
-    if (!anyModalOpen()) G.setPaused(false);
-  }
-
-  document.getElementById('btn-pc').addEventListener('click', () => {
-    pcModal.classList.contains('open') ? closePC() : openPC();
-  });
-  document.getElementById('pc-close').addEventListener('click', closePC);
-  document.getElementById('pc-minimize').addEventListener('click', closePC);
-
-  document.getElementById('btn-mp').addEventListener('click', () => {
-    mpModal.classList.contains('open') ? closeMP() : openMP();
-  });
-  document.getElementById('mp-close').addEventListener('click', closeMP);
-
-  document.getElementById('btn-phone').addEventListener('click', () => {
-    phoneModal.classList.contains('open') ? closePhone() : openPhone();
-  });
-  document.getElementById('phone-home-btn').addEventListener('click', closePhone);
-
-  document.getElementById('btn-map').addEventListener('click', () => {
-    mapModal.classList.contains('open') ? closeMap() : openMap();
-  });
-  document.getElementById('map-close').addEventListener('click', closeMap);
-
-  document.getElementById('res-ok').addEventListener('click', () => {
-    resultModal.classList.remove('open');
-    if (!anyModalOpen()) G.setPaused(false);
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (pcModal.classList.contains('open')) { closePC(); return; }
-      if (phoneModal.classList.contains('open')) { closePhone(); return; }
-      if (mpModal.classList.contains('open')) { closeMP(); return; }
-      if (mapModal.classList.contains('open')) { closeMap(); return; }
-    }
-    if (e.key === 'p' || e.key === 'P') {
-      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-      e.preventDefault();
-      pcModal.classList.contains('open') ? closePC() : openPC();
-    }
-    if (e.key === 'u' || e.key === 'U') {
-      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-      e.preventDefault();
-      mpModal.classList.contains('open') ? closeMP() : openMP();
-    }
-    if (e.key === 'Tab' || e.key === 'b' || e.key === 'B') {
-      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-      if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || mpModal.classList.contains('open')) return;
-      e.preventDefault();
-      phoneModal.classList.contains('open') ? closePhone() : openPhone();
-    }
-    if (e.key === 'm' || e.key === 'M') {
-      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-      e.preventDefault();
-      mapModal.classList.contains('open') ? closeMap() : openMap();
-    }
-  });
-
-  window.TC.ui = {
-    openPC,
-    closePC,
-    openPhone,
-    closePhone,
-    openMP,
-    closeMP,
-    openMap,
-    closeMap,
-    flash(msg, ms = 2400) {
-      const f = document.getElementById('flash');
-      f.textContent = msg;
-      f.classList.add('show');
-      clearTimeout(window.TC.ui._ft);
-      window.TC.ui._ft = setTimeout(() => f.classList.remove('show'), ms);
-    },
-    showResult({ win, title, sub, rows }) {
-      const card = document.getElementById('result-card');
-      card.className = win ? 'win' : 'fail';
-      document.getElementById('res-title').textContent = title;
-      document.getElementById('res-sub').textContent = sub;
-      document.getElementById('res-rows').innerHTML = rows.map(r =>
-        `<div class="res-row"><span>${r.label}</span><b class="${r.cls || ''}">${r.val}</b></div>`
-      ).join('');
-      resultModal.classList.add('open');
-      G.setPaused(true);
-    },
-  };
-});
-</script>
 </body>
 </html>
