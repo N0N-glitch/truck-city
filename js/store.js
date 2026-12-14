@@ -1,452 +1,573 @@
 /* ============================================================
    TRUCK CITY - store.js  (Fase 4D: sem estoque)
-   Economia, contratos/missões, condição do caminhão, upgrades,
-   pintura, celular móvel e salvamento (localStorage).
-   Uso: TC.store.data (estado), TC.store.acceptContract(id), etc.
-   Sempre leia o estado por TC.store.data (a referência muda no reset).
+   Economia, contratos (com cargas pesadas), frota em comboio e
+   despacho automático, evolução de nível, upgrades e salvamento.
    ============================================================ */
 (function () {
   'use strict';
 
   const TC = window.TC;
-  const KEY = 'truckcity.save.v1';
+  const SAVE_KEY = 'truck_city_save_v1';
+  const MAX_HISTORY = 30;
+  const MAX_LOG = 50;
 
-  /* ---------- DADOS ESTÁTICOS ---------- */
+  const LEVEL_STEP = 3;
+  const MAX_LEVEL = 5;
 
-  // Destinos possíveis das entregas (a coleta é sempre na Zona de Carga da cidade)
+  const MAX_FLEET = 5;
+  const TRUCK_PRICES = [8000, 12000, 18000, 26000, 36000];
+  const EMPLOYEE_PRICE = 15000;
+  const EMPLOYEE_LEVEL = 2;
+  const JOB_CUT = 0.75;
+  const PHONE_PRICE = 1500;
+
   const DEST = {
-    work:      { name: 'Zona de Obra',    where: 'Truck City',                       far: false },
-    warehouse: { name: 'Armazém Central', where: 'Distrito Industrial · via BR-116', far: true  },
-    port:      { name: 'Porto Seco',      where: 'Distrito Industrial · via BR-116', far: true  },
+    work:      { name: 'Zona de Obra',       where: 'Centro de Truck City (oeste)',     far: false },
+    warehouse: { name: 'Armazém Central',    where: 'Distrito Industrial (via BR-116)', far: true },
+    port:      { name: 'Porto Seco',         where: 'Distrito Industrial (via BR-116)', far: true },
+    build:     { name: 'Zona de Construção', where: 'Nova Cidade (BR-116 Norte)',       far: true },
+    quarry:    { name: 'Pedreira São Jorge', where: 'Estrada da Pedreira (oeste)',      far: true },
+    sawmill:   { name: 'Serraria Pinheiro',  where: 'Estrada da Serraria (leste)',      far: true },
   };
 
-  // time = prazo em segundos (conta a partir do carregamento)
   const CONTRACTS = [
-    { id: 'c1', client: 'Construtora Aurora',   title: 'Cimento para o Centro Cívico', cargo: 'Cimento · 40 sacos',      color: '#b9b9b9', to: 'work',      pay: 900,  time: 110, risk: 'baixo', level: 1 },
-    { id: 'c2', client: 'Prefeitura Municipal', title: 'Areia para a Praça da Matriz', cargo: 'Areia · 8 m³',            color: '#d8b66a', to: 'work',      pay: 1300, time: 100, risk: 'baixo', level: 1 },
-    { id: 'c4', client: 'Porto Seco Ltda',      title: 'Reposição do Armazém Central', cargo: 'Paletes · 12 un',         color: '#d9a441', to: 'warehouse', pay: 2800, time: 160, risk: 'medio', level: 1 },
-    { id: 'c3', client: 'Madeireira Boa Vista', title: 'Entrega expressa de madeira',  cargo: 'Madeira · 60 peças',      color: '#a0693a', to: 'work',      pay: 2100, time: 70,  risk: 'alto',  level: 2 },
-    { id: 'c5', client: 'TechLog',              title: 'Eletrônicos para o Armazém',   cargo: 'Eletrônicos · 30 caixas', color: '#4f8cff', to: 'warehouse', pay: 4000, time: 150, risk: 'alto',  level: 2 },
-    { id: 'c6', client: 'Mar & Terra Export',   title: 'Contêiner para o Porto Seco',  cargo: 'Contêiner · 1 un',        color: '#2fb7a0', to: 'port',      pay: 4600, time: 170, risk: 'medio', level: 2 },
-    { id: 'c8', client: 'Metalúrgica Norte',    title: 'Máquinas pesadas',             cargo: 'Maquinário · 3 un',       color: '#8a8fa3', to: 'warehouse', pay: 5600, time: 180, risk: 'medio', level: 3 },
-    { id: 'c7', client: 'PetroSul',             title: 'Combustível especial',         cargo: 'Tambores · 20 un',        color: '#e4572e', to: 'port',      pay: 6800, time: 160, risk: 'alto',  level: 3 },
+    { id: 'c1', title: 'Cimento para obra',     client: 'Construtora Horizonte',  cargo: 'Sacos de cimento',      color: '#e09f3e', to: 'work',      pay: 1200, time: 180, risk: 'baixo', level: 1 },
+    { id: 'c2', title: 'Caixas de encomendas',  client: 'Expresso Rápido',        cargo: 'Caixas padrão',         color: '#3a86ff', to: 'warehouse', pay: 2200, time: 180, risk: 'baixo', level: 1 },
+    { id: 'c3', title: 'Madeira aparelhada',     client: 'Madeireira Pinho',       cargo: 'Fardos de madeira',     color: '#8ac926', to: 'sawmill',   pay: 2800, time: 165, risk: 'medio', level: 1 },
+    { id: 'c4', title: 'Brita de construção',   client: 'Pedreira São Jorge',      cargo: 'Big-bags de brita',     color: '#9b5de5', to: 'quarry',    pay: 3400, time: 160, risk: 'medio', level: 2 },
+    { id: 'c5', title: 'Contêineres de export.', client: 'Porto Seco Internacional', cargo: 'Carga conteinerizada',  color: '#00bbf9', to: 'port',      pay: 4500, time: 150, risk: 'alto',  level: 2 },
+    { id: 'c6', title: 'Aço para fundação',     client: 'Siderúrgica Sul',        cargo: 'Vergalhões de aço',     color: '#f15bb5', to: 'build',     pay: 5800, time: 150, risk: 'alto',  level: 3 },
+    { id: 'c7', title: 'Geradores industriais', client: 'Energia do Vale',        cargo: 'Geradores pesados',     color: '#ff595e', to: 'port',      pay: 7500, time: 165, risk: 'alto',  level: 4, heavy: 2 },
+    { id: 'c8', title: 'Ponte metálica',        client: 'Obras da Nova Cidade',   cargo: 'Vigotas de aço',        color: '#ff924c', to: 'build',     pay: 9500, time: 175, risk: 'alto',  level: 5, heavy: 3 },
   ];
-
-  // Celular Móvel: preço alto e desafiador (é muito útil)
-  const PHONE_PRICE = 25000;
-
-  const UPGRADES = {
-    engine:   { name: 'Motor',   desc: '+8% velocidade máxima e +10% aceleração por nível', costs: [1500, 3500, 7000] },
-    brakes:   { name: 'Freios',  desc: '+12% de força de frenagem por nível',               costs: [1000, 2500, 5000] },
-    steering: { name: 'Direção', desc: '+10% de resposta do volante e curvas melhores em velocidade', costs: [1200, 3000, 6000] },
-  };
 
   const PAINTS = [
-    { color: '#d64541', name: 'Vermelho' },
-    { color: '#2f7df6', name: 'Azul' },
-    { color: '#2ea66b', name: 'Verde' },
-    { color: '#f0a020', name: 'Laranja' },
-    { color: '#7a5cff', name: 'Roxo' },
-    { color: '#2b2f36', name: 'Grafite' },
+    { name: 'Vermelho Truck', color: '#e04836' },
+    { name: 'Azul Rodovia',  color: '#2b7de9' },
+    { name: 'Verde Mata',    color: '#239b56' },
+    { name: 'Amarelo Frota', color: '#d4ac0d' },
+    { name: 'Branco Polar',  color: '#dce3ec' },
+    { name: 'Grafite Escuro',color: '#343a40' },
   ];
-  const PAINT_COST = 200;
+  const PAINT_COST = 600;
+
   const CHARACTER_COLORS = [
-    { color: '#2d7ff9', name: 'Azul' },
-    { color: '#ef4444', name: 'Vermelho' },
-    { color: '#22c55e', name: 'Verde' },
-    { color: '#f59e0b', name: 'Amarelo' },
-    { color: '#a855f7', name: 'Roxo' },
-    { color: '#ec4899', name: 'Rosa' },
+    { name: 'Azul', color: '#2d7ff9' },
+    { name: 'Vermelho', color: '#e04836' },
+    { name: 'Verde', color: '#239b56' },
+    { name: 'Amarelo', color: '#d4ac0d' },
+    { name: 'Roxo', color: '#8e44ad' },
+    { name: 'Laranja', color: '#e67e22' },
+    { name: 'Ciano', color: '#00a8cc' },
+    { name: 'Rosa', color: '#e84393' },
   ];
-  const CHARACTER_COLOR_COST = 500;
+  const CHARACTER_COLOR_COST = 250;
 
-  const LEVEL_STEP = 3;   // a cada 3 entregas sobe 1 nível
-  const MAX_LEVEL = 5;
-  const REPAIR_PER_POINT = 15;
+  const UPGRADES = {
+    engine:   { name: 'Motor',   desc: 'Aumenta velocidade máxima e aceleração', step: 0.10, max: 3 },
+    brakes:   { name: 'Freios',  desc: 'Reduz a distância de frenagem',          step: 0.14, max: 3 },
+    steering: { name: 'Direção', desc: 'Deixa o volante mais ágil e firme',      step: 0.12, max: 3 },
+  };
+  const UPGRADE_COSTS = [1500, 3000, 5000];
 
-  /* ---------- ESTADO ---------- */
-  function fresh() {
+  function defaultData() {
     return {
-      v: 3,
-      company: 'Transportes Aurora',
       playerName: 'Jogador',
-      characterColor: '#2d7ff9',
-      characterColorsOwned: ['#2d7ff9'],
-      playerTruck: true,
-      money: 500,
+      company: 'Minha Transportadora',
+      money: 5000,
       earned: 0,
       spent: 0,
       deliveries: 0,
       condition: 100,
+      phone: false,
+      playerTruck: false,
+      paint: PAINTS[0].color,
+      paintsOwned: [PAINTS[0].color],
+      characterColor: CHARACTER_COLORS[0].color,
+      characterColorsOwned: [CHARACTER_COLORS[0].color],
       upgrades: { engine: 0, brakes: 0, steering: 0 },
-      paint: '#d64541',
-      paintsOwned: ['#d64541'],
-      phone: false,    // Celular Móvel comprado?
-      mission: null,   // { id, stage:'pickup'|'transit', timeLeft, damage }
-      log: [],         // { t, label, amount }
-      history: [],     // { t, title, total }
+      mission: null,
+      history: [],
+      log: [],
+      fleet: [],
+      convoy: 0,
+      employee: false,
     };
   }
 
-  function load() {
+  function loadData() {
+    const def = defaultData();
     try {
-      const raw = localStorage.getItem(KEY);
-      if (!raw) return fresh();
-      const s = JSON.parse(raw);
-      const d = fresh();
-      // só copia campos conhecidos (o antigo "stock" é ignorado)
-      Object.keys(d).forEach((k) => {
-        if (s[k] !== undefined && typeof s[k] === typeof d[k]) d[k] = s[k];
-      });
-      d.upgrades = Object.assign({ engine: 0, brakes: 0, steering: 0 }, s.upgrades || {});
-      if (!Array.isArray(d.log)) d.log = [];
-      if (!Array.isArray(d.history)) d.history = [];
-      if (typeof d.playerName !== 'string' || !d.playerName) d.playerName = 'Jogador';
-      if (typeof d.characterColor !== 'string') d.characterColor = '#2d7ff9';
-      if (!Array.isArray(d.characterColorsOwned) || !d.characterColorsOwned.length) d.characterColorsOwned = [d.characterColor];
-      if (!Array.isArray(d.paintsOwned) || !d.paintsOwned.length) d.paintsOwned = [d.paint];
-      if (d.mission && !contractById(d.mission.id)) d.mission = null; // contrato inexistente
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return def;
+      const p = JSON.parse(raw);
+      const d = Object.assign({}, def, p);
+      d.upgrades = Object.assign({}, def.upgrades, p.upgrades || {});
+      d.paintsOwned = Array.isArray(p.paintsOwned) && p.paintsOwned.length ? p.paintsOwned.slice() : [d.paint];
+      if (d.paintsOwned.indexOf(d.paint) === -1) d.paintsOwned.push(d.paint);
+      d.characterColorsOwned = Array.isArray(p.characterColorsOwned) && p.characterColorsOwned.length
+        ? p.characterColorsOwned.slice()
+        : [d.characterColor || CHARACTER_COLORS[0].color];
+      if (!d.characterColor) d.characterColor = d.characterColorsOwned[0];
+      if (d.characterColorsOwned.indexOf(d.characterColor) === -1) d.characterColorsOwned.push(d.characterColor);
+      d.history = Array.isArray(p.history) ? p.history.slice(0, MAX_HISTORY) : [];
+      d.log = Array.isArray(p.log) ? p.log.slice(0, MAX_LOG) : [];
+      d.fleet = Array.isArray(p.fleet) ? p.fleet.slice(0, MAX_FLEET) : [];
+      d.convoy = Math.max(0, Math.min(d.fleet.length, Number(p.convoy) || 0));
+      d.employee = !!d.employee;
+      d.playerTruck = !!d.playerTruck;
+      d.money = Math.max(0, Number(d.money) || 0);
+      d.condition = Math.max(0, Math.min(100, Number(d.condition)));
+      if (Number.isNaN(d.condition)) d.condition = 100;
+      if (d.mission && !contract(d.mission.id)) d.mission = null;
       return d;
-    } catch (e) {
-      return fresh();
+    } catch (_) {
+      return def;
     }
   }
 
-  function contractById(id) {
-    for (let i = 0; i < CONTRACTS.length; i++) if (CONTRACTS[i].id === id) return CONTRACTS[i];
+  const store = { data: loadData(), _dirty: false, _listeners: [] };
+
+  function contract(id) {
+    for (let i = 0; i < CONTRACTS.length; i++) {
+      if (CONTRACTS[i].id === id) return CONTRACTS[i];
+    }
     return null;
   }
 
-  const subs = [];
-  let dirty = false;
-  let multiplayerSnapshot = null;
-  let multiplayerActive = false;
+  function fmt(n) {
+    return '$ ' + Math.round(Number(n) || 0).toLocaleString('pt-BR');
+  }
 
-  const store = {
+  function emit() {
+    store._listeners.slice().forEach((fn) => {
+      try { fn(store.data); } catch (_) {}
+    });
+  }
+
+  function subscribe(fn) {
+    store._listeners.push(fn);
+    return () => {
+      const i = store._listeners.indexOf(fn);
+      if (i !== -1) store._listeners.splice(i, 1);
+    };
+  }
+
+  function save() {
+    store._dirty = false;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(store.data)); } catch (_) {}
+  }
+
+  function touch() {
+    save();
+    emit();
+  }
+
+  function markDirty() {
+    store._dirty = true;
+  }
+
+  function addLog(label, amount) {
+    store.data.log.unshift({ t: Date.now(), label: label, amount: Math.round(amount) });
+    if (store.data.log.length > MAX_LOG) store.data.log.length = MAX_LOG;
+  }
+
+  function level() {
+    return Math.min(MAX_LEVEL, 1 + Math.floor(store.data.deliveries / LEVEL_STEP));
+  }
+
+  function levelProgress() {
+    const lvl = level();
+    if (lvl >= MAX_LEVEL) return { level: lvl, done: LEVEL_STEP, need: LEVEL_STEP, pct: 1, max: true };
+    const done = store.data.deliveries % LEVEL_STEP;
+    return { level: lvl, done: done, need: LEVEL_STEP, pct: done / LEVEL_STEP, max: false };
+  }
+
+  function upgradeLevel(key) {
+    return store.data.upgrades[key] || 0;
+  }
+
+  function upgradeCost(key) {
+    const u = UPGRADES[key];
+    const lvl = upgradeLevel(key);
+    if (!u || lvl >= u.max) return null;
+    return UPGRADE_COSTS[lvl] || UPGRADE_COSTS[UPGRADE_COSTS.length - 1];
+  }
+
+  function mods() {
+    const eng = upgradeLevel('engine');
+    const brk = upgradeLevel('brakes');
+    const str = upgradeLevel('steering');
+    const broken = store.data.condition <= 15;
+    const perf = broken ? 0.8 : 1;
+    return {
+      maxFwd: (1 + eng * UPGRADES.engine.step) * perf,
+      accel: (1 + eng * UPGRADES.engine.step) * perf,
+      brake: 1 + brk * UPGRADES.brakes.step,
+      steerRate: 1 + str * UPGRADES.steering.step,
+      steerHigh: 1 + str * 0.06,
+      perf: perf,
+      broken: broken,
+    };
+  }
+
+  function repairCost() {
+    const missing = Math.max(0, 100 - store.data.condition);
+    return Math.ceil(missing * 6);
+  }
+
+  function damage(amount) {
+    if (!amount || amount <= 0) return;
+    store.data.condition = Math.max(0, store.data.condition - amount);
+    if (store.data.mission && store.data.mission.stage === 'transit') {
+      store.data.mission.damage = Math.min(80, (store.data.mission.damage || 0) + amount * 0.7);
+    }
+    markDirty();
+    emit();
+  }
+
+  /* ---------- FROTA & DESPACHO ---------- */
+  function nextTruckPrice() {
+    const n = store.data.fleet.length;
+    if (n >= MAX_FLEET) return null;
+    return TRUCK_PRICES[n] != null ? TRUCK_PRICES[n] : TRUCK_PRICES[TRUCK_PRICES.length - 1];
+  }
+
+  function idleTrucks() {
+    return store.data.fleet.filter((t) => !t.job);
+  }
+
+  function convoyLock() {
+    const m = store.data.mission;
+    if (!m) return 0;
+    const c = contract(m.id);
+    return c && c.heavy ? Math.min(MAX_FLEET, c.heavy - 1) : 0;
+  }
+
+  function convoyCount() {
+    const idle = idleTrucks().length;
+    const n = Math.min(idle, Math.max(convoyLock(), store.data.convoy || 0));
+    if (n !== store.data.convoy) store.data.convoy = n;
+    return n;
+  }
+
+  function convoyFleet() {
+    return idleTrucks().slice(0, convoyCount());
+  }
+
+  function dispatchableTrucks() {
+    return idleTrucks().slice(convoyCount());
+  }
+
+  function buyTruck() {
+    const price = nextTruckPrice();
+    if (price == null) return { ok: false, msg: 'Frota no limite máximo.' };
+    if (store.data.money < price) return { ok: false, msg: 'Saldo insuficiente.' };
+    const idx = store.data.fleet.length + 1;
+    const paint = PAINTS[idx % PAINTS.length].color;
+    store.data.money -= price;
+    store.data.spent += price;
+    store.data.fleet.push({ id: 'tr_' + Date.now() + '_' + idx, name: 'Caminhão #' + (idx + 1), color: paint, job: null });
+    addLog('Compra Caminhão #' + (idx + 1), -price);
+    touch();
+    return { ok: true, msg: 'Caminhão #' + (idx + 1) + ' adicionado à frota!' };
+  }
+
+  function setConvoy(n) {
+    const idle = idleTrucks().length;
+    const lock = convoyLock();
+    const clamped = Math.max(lock, Math.min(idle, Math.floor(Number(n) || 0)));
+    store.data.convoy = clamped;
+    touch();
+    return { ok: true, msg: clamped ? 'Comboio com ' + clamped + ' caminhão(ões).' : 'Comboio desfeito.' };
+  }
+
+  function hireEmployee() {
+    if (store.data.employee) return { ok: false, msg: 'Funcionário já contratado.' };
+    if (level() < EMPLOYEE_LEVEL) return { ok: false, msg: 'Exige nível ' + EMPLOYEE_LEVEL + '.' };
+    if (store.data.money < EMPLOYEE_PRICE) return { ok: false, msg: 'Saldo insuficiente.' };
+    store.data.money -= EMPLOYEE_PRICE;
+    store.data.spent += EMPLOYEE_PRICE;
+    store.data.employee = true;
+    addLog('Contratação: Funcionário Responsável', -EMPLOYEE_PRICE);
+    touch();
+    return { ok: true, msg: 'Funcionário Responsável contratado!' };
+  }
+
+  function dispatchDelivery(contractId) {
+    if (!store.data.employee) return { ok: false, msg: 'Contrate o Funcionário Responsável primeiro.' };
+    const c = contract(contractId);
+    if (!c || c.heavy) return { ok: false, msg: 'Contrato indisponível para despacho.' };
+    if (c.level > level()) return { ok: false, msg: 'Exige nível ' + c.level + '.' };
+    const free = dispatchableTrucks();
+    if (!free.length) return { ok: false, msg: 'Nenhum caminhão livre (verifique o comboio).' };
+    const truck = free[0];
+    const duration = c.time + 30;
+    const payout = Math.round(c.pay * JOB_CUT);
+    truck.job = { title: c.title, payout: payout, duration: duration, endsAt: Date.now() + duration * 1000 };
+    touch();
+    return { ok: true, msg: truck.name + ' saiu para ' + c.title + '.' };
+  }
+
+  function settleJobs() {
+    const now = Date.now();
+    let changed = false;
+    store.data.fleet.forEach((t) => {
+      if (!t.job || now < t.job.endsAt) return;
+      store.data.money += t.job.payout;
+      store.data.earned += t.job.payout;
+      store.data.deliveries += 1;
+      addLog('Entrega (Frota): ' + t.job.title, t.job.payout);
+      t.job = null;
+      changed = true;
+    });
+    if (changed) touch();
+    return changed;
+  }
+
+  setInterval(settleJobs, 1000);
+
+  /* ---------- CONTRATOS & AÇÕES ---------- */
+  function acceptContract(id) {
+    if (store.data.mission) return { ok: false, msg: 'Você já tem um contrato ativo.' };
+    const c = contract(id);
+    if (!c) return { ok: false, msg: 'Contrato não encontrado.' };
+    if (c.level > level()) return { ok: false, msg: 'Requer nível ' + c.level + ' da transportadora.' };
+    if (c.heavy && convoyCount() < c.heavy - 1) {
+      return { ok: false, msg: 'Monte um comboio com pelo menos ' + (c.heavy - 1) + ' caminhão(ões) na aba Frota.' };
+    }
+    store.data.mission = { id: c.id, stage: 'pickup', timeLeft: c.time, damage: 0 };
+    if (c.heavy) convoyCount();
+    touch();
+    return { ok: true, msg: 'Contrato aceito: ' + c.title };
+  }
+
+  function cancelPenalty() {
+    const m = store.data.mission;
+    if (!m || m.stage !== 'transit') return 0;
+    const c = contract(m.id);
+    return c ? Math.round(c.pay * 0.25) : 0;
+  }
+
+  function cancelMission() {
+    if (!store.data.mission) return { ok: false, msg: 'Nenhuma missão ativa.' };
+    const pen = cancelPenalty();
+    if (pen > 0) {
+      const paid = Math.min(store.data.money, pen);
+      store.data.money -= paid;
+      store.data.spent += paid;
+      if (paid > 0) addLog('Multa por cancelamento', -paid);
+    }
+    store.data.mission = null;
+    touch();
+    return { ok: true, msg: pen > 0 ? 'Contrato cancelado (multa de ' + fmt(pen) + ').' : 'Missão cancelada.' };
+  }
+
+  function completeMission() {
+    const m = store.data.mission;
+    if (!m) return null;
+    const c = contract(m.id);
+    if (!c) { store.data.mission = null; touch(); return null; }
+
+    const beforeLevel = level();
+    const base = c.pay;
+    const bonus = m.timeLeft > 15 ? Math.round(base * 0.15) : 0;
+    const late = m.timeLeft < 0 ? Math.round(base * 0.20) : 0;
+    const dmgPct = Math.min(80, Math.round(m.damage || 0));
+    const dmg = Math.round(base * (dmgPct / 100) * 0.5);
+    const total = Math.max(100, base + bonus - late - dmg);
+
+    store.data.money += total;
+    store.data.earned += total;
+    store.data.deliveries += 1;
+    store.data.mission = null;
+    store.data.history.unshift({ id: c.id, title: c.title, total: total, t: Date.now() });
+    if (store.data.history.length > MAX_HISTORY) store.data.history.length = MAX_HISTORY;
+    addLog('Entrega: ' + c.title, total);
+    touch();
+
+    const afterLevel = level();
+    return {
+      title: c.title, base: base, bonus: bonus, late: late, dmg: dmg, total: total,
+      levelUp: afterLevel > beforeLevel, level: afterLevel,
+    };
+  }
+
+  function buyPhone() {
+    if (store.data.phone) return { ok: false, msg: 'Você já possui o Celular Móvel.' };
+    if (store.data.money < PHONE_PRICE) return { ok: false, msg: 'Saldo insuficiente para comprar o celular.' };
+    store.data.money -= PHONE_PRICE;
+    store.data.spent += PHONE_PRICE;
+    store.data.phone = true;
+    addLog('Compra: Celular Móvel', -PHONE_PRICE);
+    touch();
+    return { ok: true, msg: 'Celular Móvel comprado! Ícone disponível quando estiver a pé.' };
+  }
+
+  function buyPlayerTruck() {
+    const cost = 4000;
+    if (store.data.playerTruck) return { ok: false, msg: 'Você já possui seu caminhão pessoal.' };
+    if (store.data.money < cost) return { ok: false, msg: 'Saldo insuficiente para comprar o caminhão pessoal.' };
+    store.data.money -= cost;
+    store.data.spent += cost;
+    store.data.playerTruck = true;
+    addLog('Compra: Caminhão pessoal', -cost);
+    touch();
+    return { ok: true, msg: 'Caminhão pessoal comprado! Agora você pode sair do escritório e dirigir.' };
+  }
+
+  function repair() {
+    const cost = repairCost();
+    if (cost <= 0) return { ok: false, msg: 'O caminhão já está em perfeito estado.' };
+    if (store.data.money < cost) return { ok: false, msg: 'Saldo insuficiente para o reparo.' };
+    store.data.money -= cost;
+    store.data.spent += cost;
+    store.data.condition = 100;
+    addLog('Manutenção e reparo do caminhão', -cost);
+    touch();
+    return { ok: true, msg: 'Caminhão reparado (100%).' };
+  }
+
+  function buyUpgrade(key) {
+    const u = UPGRADES[key];
+    const cost = upgradeCost(key);
+    if (!u || cost == null) return { ok: false, msg: 'Upgrade já está no nível máximo.' };
+    if (store.data.money < cost) return { ok: false, msg: 'Saldo insuficiente para este upgrade.' };
+    store.data.money -= cost;
+    store.data.spent += cost;
+    store.data.upgrades[key] = upgradeLevel(key) + 1;
+    addLog('Upgrade: ' + u.name + ' nv.' + store.data.upgrades[key], -cost);
+    touch();
+    return { ok: true, msg: u.name + ' aprimorado para o nível ' + store.data.upgrades[key] + '!' };
+  }
+
+  function setPaint(color) {
+    let info = null;
+    for (let i = 0; i < PAINTS.length; i++) {
+      if (PAINTS[i].color === color) { info = PAINTS[i]; break; }
+    }
+    if (!info) return { ok: false, msg: 'Cor inválida.' };
+    if (store.data.paint === color) return { ok: true, msg: 'Esta já é a cor atual.' };
+
+    const owned = store.data.paintsOwned.indexOf(color) !== -1;
+    if (!owned) {
+      if (store.data.money < PAINT_COST) return { ok: false, msg: 'Saldo insuficiente para nova pintura.' };
+      store.data.money -= PAINT_COST;
+      store.data.spent += PAINT_COST;
+      store.data.paintsOwned.push(color);
+      addLog('Pintura: ' + info.name, -PAINT_COST);
+    }
+    store.data.paint = color;
+    touch();
+    return { ok: true, msg: owned ? 'Pintura alterada para ' + info.name + '.' : 'Pintura ' + info.name + ' aplicada!' };
+  }
+
+  function setCharacterColor(color) {
+    let info = null;
+    for (let i = 0; i < CHARACTER_COLORS.length; i++) {
+      if (CHARACTER_COLORS[i].color === color) { info = CHARACTER_COLORS[i]; break; }
+    }
+    if (!info) return { ok: false, msg: 'Cor inválida.' };
+    if (TC.multiplayer && TC.multiplayer.isColorOccupied(color, null)) {
+      return { ok: false, msg: 'Esta cor já está sendo usada por outro jogador na sala.' };
+    }
+    if (store.data.characterColor === color) return { ok: true, msg: 'Esta já é a cor atual do personagem.' };
+
+    const owned = store.data.characterColorsOwned.indexOf(color) !== -1;
+    if (!owned) {
+      if (store.data.money < CHARACTER_COLOR_COST) return { ok: false, msg: 'Saldo insuficiente para esta cor.' };
+      store.data.money -= CHARACTER_COLOR_COST;
+      store.data.spent += CHARACTER_COLOR_COST;
+      store.data.characterColorsOwned.push(color);
+      addLog('Cor do personagem: ' + info.name, -CHARACTER_COLOR_COST);
+    }
+    store.data.characterColor = color;
+    touch();
+    return { ok: true, msg: owned ? 'Cor do personagem alterada para ' + info.name + '.' : 'Cor ' + info.name + ' aplicada!' };
+  }
+
+  function rename(name) {
+    const clean = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (clean.length < 2) return { ok: false, msg: 'Digite um nome com pelo menos 2 letras.' };
+    store.data.company = clean;
+    touch();
+    return { ok: true, msg: 'Nome atualizado para "' + clean + '".' };
+  }
+
+  function setProfile(playerName, companyName) {
+    const cleanPlayer = String(playerName || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    const cleanCompany = String(companyName || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (cleanPlayer.length < 2) return { ok: false, msg: 'Digite um nome de jogador com pelo menos 2 letras.' };
+    if (cleanCompany.length < 2) return { ok: false, msg: 'Digite um nome de transportadora com pelo menos 2 letras.' };
+    store.data.playerName = cleanPlayer;
+    store.data.company = cleanCompany;
+    touch();
+    return { ok: true, msg: 'Perfil salvo!' };
+  }
+
+  function reset() {
+    store.data = defaultData();
+    touch();
+  }
+
+  TC.store = {
+    data: store.data,
     DEST: DEST,
     CONTRACTS: CONTRACTS,
-    UPGRADES: UPGRADES,
     PAINTS: PAINTS,
     PAINT_COST: PAINT_COST,
     CHARACTER_COLORS: CHARACTER_COLORS,
     CHARACTER_COLOR_COST: CHARACTER_COLOR_COST,
+    UPGRADES: UPGRADES,
     PHONE_PRICE: PHONE_PRICE,
-    MAX_LEVEL: MAX_LEVEL,
     LEVEL_STEP: LEVEL_STEP,
-    data: null,
-
-    fmt: function (n) {
-      return '$ ' + Math.round(n).toLocaleString('pt-BR');
-    },
-
-    subscribe: function (fn) { subs.push(fn); },
-
-    // Avisa os assinantes (tela do computador) e marca para salvar
-    touch: function () {
-      dirty = true;
-      subs.forEach((fn) => { try { fn(); } catch (e) { /* ignora */ } });
-    },
-
-    // Só marca para salvar (uso por frame, sem redesenhar a interface)
-    markDirty: function () { dirty = true; },
-
-    save: function () {
-      if (multiplayerActive) {
-        dirty = false;
-        return;
-      }
-      try { localStorage.setItem(KEY, JSON.stringify(store.data)); } catch (e) { /* ignora */ }
-      dirty = false;
-    },
-
-    reset: function () {
-      const identity = store.data ? {
-        playerName: store.data.playerName,
-        company: store.data.company,
-        characterColor: store.data.characterColor,
-        characterColorsOwned: (store.data.characterColorsOwned || []).slice(),
-        playerTruck: store.data.playerTruck !== false,
-      } : null;
-      store.data = identity ? Object.assign(fresh(), identity) : fresh();
-      store.save();
-      store.touch();
-    },
-
-    beginMultiplayer: function (rule, hasStartingTruck) {
-      if (!multiplayerActive) multiplayerSnapshot = JSON.stringify(store.data);
-      multiplayerActive = true;
-      if (rule === 'zero') {
-        const identity = {
-          playerName: store.data.playerName,
-          company: store.data.company,
-          characterColor: store.data.characterColor,
-          characterColorsOwned: store.data.characterColorsOwned.slice(),
-        };
-        store.reset();
-        Object.assign(store.data, identity);
-        store.data.playerTruck = !!hasStartingTruck;
-        store.touch();
-      }
-      return true;
-    },
-
-    endMultiplayer: function () {
-      if (!multiplayerActive) return;
-      if (multiplayerSnapshot) {
-        try { store.data = JSON.parse(multiplayerSnapshot); } catch (e) { store.data = fresh(); }
-      }
-      multiplayerSnapshot = null;
-      multiplayerActive = false;
-      store.save();
-      store.touch();
-    },
-
-    isMultiplayerSession: function () { return multiplayerActive; },
-
-    setProfile: function (playerName, companyName) {
-      const player = String(playerName || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-      const company = String(companyName || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-      if (player.length < 2) return { ok: false, msg: 'Use pelo menos 2 caracteres no nome do jogador.' };
-      if (company.length < 3) return { ok: false, msg: 'Use pelo menos 3 caracteres no nome da construtora.' };
-      store.data.playerName = player;
-      store.data.company = company;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Perfil atualizado!' };
-    },
-
-    setCharacterColor: function (color) {
-      if (store.data.characterColor === color) return { ok: true, msg: 'Essa já é a cor atual.' };
-      if (TC.multiplayer && TC.multiplayer.isColorOccupied && TC.multiplayer.isColorOccupied(color)) {
-        return { ok: false, msg: 'Esta cor já está em uso por outro jogador da sala.' };
-      }
-      if (store.data.characterColorsOwned.indexOf(color) === -1) {
-        if (!store.spend(CHARACTER_COLOR_COST, 'Cor do personagem')) return { ok: false, msg: 'Saldo insuficiente.' };
-        store.data.characterColorsOwned.push(color);
-      }
-      store.data.characterColor = color;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Cor do personagem aplicada!' };
-    },
-
-    /* ----- nível / reputação ----- */
-    level: function () {
-      return Math.min(MAX_LEVEL, 1 + Math.floor(store.data.deliveries / LEVEL_STEP));
-    },
-    // progresso dentro do nível atual: { done, need, pct }
-    levelProgress: function () {
-      const lvl = store.level();
-      if (lvl >= MAX_LEVEL) return { done: LEVEL_STEP, need: LEVEL_STEP, pct: 1, max: true };
-      const done = store.data.deliveries - (lvl - 1) * LEVEL_STEP;
-      return { done: done, need: LEVEL_STEP, pct: done / LEVEL_STEP, max: false };
-    },
-
-    contract: contractById,
-
-    /* ----- finanças ----- */
-    logTx: function (label, amount) {
-      store.data.log.unshift({ t: Date.now(), label: label, amount: amount });
-      if (store.data.log.length > 40) store.data.log.length = 40;
-    },
-
-    spend: function (amount, label) {
-      const d = store.data;
-      if (d.money < amount) return false;
-      if (TC.multiplayer && TC.multiplayer.isSharedMoney && TC.multiplayer.isSharedMoney()) {
-        if (!TC.multiplayer.changeMoney(-amount)) return false;
-      } else {
-        d.money -= amount;
-      }
-      d.spent += amount;
-      store.logTx(label, -amount);
-      return true;
-    },
-
-    creditMoney: function (amount, label) {
-      if (!Number.isFinite(amount) || amount < 0) return false;
-      if (TC.multiplayer && TC.multiplayer.isSharedMoney && TC.multiplayer.isSharedMoney()) {
-        if (!TC.multiplayer.changeMoney(amount)) return false;
-      } else {
-        store.data.money += amount;
-      }
-      store.data.earned += amount;
-      if (label) store.logTx(label, amount);
-      return true;
-    },
-
-    // Celular Móvel (upgrade caro e muito útil)
-    buyPhone: function () {
-      const d = store.data;
-      if (d.phone) return { ok: false, msg: 'Você já tem o Celular Móvel.' };
-      if (!store.spend(PHONE_PRICE, 'Celular Móvel')) return { ok: false, msg: 'Saldo insuficiente para o Celular Móvel.' };
-      d.phone = true;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Celular Móvel adquirido! Use o ícone no canto da tela, a pé.' };
-    },
-
-    buyPlayerTruck: function () {
-      if (store.data.playerTruck) return { ok: false, msg: 'Você já possui um caminhão pessoal.' };
-      if (!store.spend(4000, 'Caminhão pessoal')) return { ok: false, msg: 'Saldo insuficiente para comprar seu caminhão.' };
-      store.data.playerTruck = true;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Seu caminhão pessoal está disponível no estacionamento do escritório.' };
-    },
-
-    /* ----- missões ----- */
-    acceptContract: function (id) {
-      const d = store.data;
-      const c = contractById(id);
-      if (!c) return { ok: false, msg: 'Contrato não encontrado.' };
-      if (d.mission) return { ok: false, msg: 'Termine ou cancele o contrato atual primeiro.' };
-      if (c.level > store.level()) return { ok: false, msg: 'Nível da transportadora insuficiente.' };
-      d.mission = { id: c.id, stage: 'pickup', timeLeft: null, damage: 0 };
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Contrato aceito! Vá até a Zona de Carga.' };
-    },
-
-    // Cancelar custa 10% do valor do contrato (mínimo $ 50, limitado ao saldo)
-    cancelPenalty: function () {
-      const m = store.data.mission;
-      if (!m) return 0;
-      const c = contractById(m.id);
-      return Math.min(store.data.money, Math.max(50, Math.round(c.pay * 0.1)));
-    },
-
-    cancelMission: function () {
-      const d = store.data;
-      if (!d.mission) return { ok: false, msg: 'Nenhum contrato ativo.' };
-      const pen = store.cancelPenalty();
-      if (pen > 0) {
-        store.spend(pen, 'Multa por cancelar contrato');
-      }
-      d.mission = null;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Contrato cancelado. Multa: ' + store.fmt(pen) };
-    },
-
-    // Chamado pelo jogo ao descarregar no destino. Devolve o resumo do pagamento.
-    completeMission: function () {
-      const d = store.data;
-      const m = d.mission;
-      if (!m) return null;
-      const c = contractById(m.id);
-      const levelBefore = store.level();
-
-      const base = c.pay;
-      const left = m.timeLeft == null ? 0 : m.timeLeft;
-      const bonus = left >= c.time * 0.5 ? Math.round(base * 0.2) : 0;   // chegou com 50%+ do prazo sobrando
-      const late = left < 0 ? Math.round(base * 0.25) : 0;               // passou do prazo
-      const dmgPct = Math.min(40, (m.damage || 0) * 1.5);                // até 40% de desconto
-      const dmg = Math.round((base * dmgPct) / 100);
-      const total = Math.max(0, base + bonus - late - dmg);
-
-      store.creditMoney(total, 'Entrega: ' + c.title);
-      d.deliveries += 1;
-      d.history.unshift({ t: Date.now(), title: c.title, total: total });
-      if (d.history.length > 12) d.history.length = 12;
-      d.mission = null;
-
-      const levelAfter = store.level();
-      store.touch();
-      store.save();
-
-      return {
-        title: c.title, base: base, bonus: bonus, late: late, dmg: dmg, total: total,
-        levelUp: levelAfter > levelBefore, level: levelAfter,
-      };
-    },
-
-    /* ----- caminhão ----- */
-    // Dano de colisão: reduz a condição e acumula na missão em trânsito
-    damage: function (amount) {
-      const d = store.data;
-      d.condition = Math.max(0, d.condition - amount);
-      if (d.mission && d.mission.stage === 'transit') d.mission.damage = (d.mission.damage || 0) + amount;
-      store.markDirty();
-    },
-
-    repairCost: function () {
-      const c = store.data.condition;
-      if (c > 99.5) return 0;
-      return Math.ceil((100 - c) * REPAIR_PER_POINT);
-    },
-
-    repair: function () {
-      const cost = store.repairCost();
-      if (cost === 0) return { ok: false, msg: 'O caminhão já está em perfeito estado.' };
-      if (!store.spend(cost, 'Reparo do caminhão')) return { ok: false, msg: 'Saldo insuficiente para o reparo.' };
-      store.data.condition = 100;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Caminhão reparado!' };
-    },
-
-    upgradeLevel: function (key) { return store.data.upgrades[key] || 0; },
-
-    upgradeCost: function (key) {
-      const lvl = store.upgradeLevel(key);
-      const costs = UPGRADES[key].costs;
-      return lvl >= costs.length ? null : costs[lvl];
-    },
-
-    buyUpgrade: function (key) {
-      const cost = store.upgradeCost(key);
-      if (cost == null) return { ok: false, msg: 'Nível máximo atingido.' };
-      if (!store.spend(cost, 'Upgrade: ' + UPGRADES[key].name)) return { ok: false, msg: 'Saldo insuficiente.' };
-      store.data.upgrades[key] = store.upgradeLevel(key) + 1;
-      store.touch();
-      store.save();
-      return { ok: true, msg: UPGRADES[key].name + ' melhorado!' };
-    },
-
-    setPaint: function (color) {
-      const d = store.data;
-      if (d.paint === color) return { ok: true, msg: 'Essa já é a cor atual.' };
-      if (d.paintsOwned.indexOf(color) === -1) {
-        if (!store.spend(PAINT_COST, 'Pintura do caminhão')) return { ok: false, msg: 'Saldo insuficiente.' };
-        d.paintsOwned.push(color);
-      }
-      d.paint = color;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Pintura aplicada!' };
-    },
-
-    rename: function (name) {
-      const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-      if (n.length < 3) return { ok: false, msg: 'Use pelo menos 3 caracteres.' };
-      store.data.company = n;
-      store.touch();
-      store.save();
-      return { ok: true, msg: 'Nome da transportadora atualizado.' };
-    },
-
-    // Multiplicadores de desempenho usados pela física do caminhão
-    mods: function () {
-      const d = store.data;
-      const u = d.upgrades;
-      const perf = d.condition < 30 ? 0.8 : 1; // caminhão muito danificado perde desempenho
-      return {
-        maxFwd: (1 + 0.08 * u.engine) * perf,
-        accel: (1 + 0.10 * u.engine) * perf,
-        brake: 1 + 0.12 * u.brakes,
-        steerRate: 1 + 0.10 * u.steering,
-        steerHigh: 1 + 0.12 * u.steering,
-        perf: perf,
-      };
-    },
+    MAX_FLEET: MAX_FLEET,
+    EMPLOYEE_PRICE: EMPLOYEE_PRICE,
+    EMPLOYEE_LEVEL: EMPLOYEE_LEVEL,
+    JOB_CUT: JOB_CUT,
+    contract: contract,
+    fmt: fmt,
+    level: level,
+    levelProgress: levelProgress,
+    upgradeLevel: upgradeLevel,
+    upgradeCost: upgradeCost,
+    mods: mods,
+    repairCost: repairCost,
+    nextTruckPrice: nextTruckPrice,
+    idleTrucks: idleTrucks,
+    convoyLock: convoyLock,
+    convoyCount: convoyCount,
+    convoyFleet: convoyFleet,
+    dispatchableTrucks: dispatchableTrucks,
+    buyTruck: buyTruck,
+    setConvoy: setConvoy,
+    hireEmployee: hireEmployee,
+    dispatchDelivery: dispatchDelivery,
+    acceptContract: acceptContract,
+    cancelPenalty: cancelPenalty,
+    cancelMission: cancelMission,
+    completeMission: completeMission,
+    buyPhone: buyPhone,
+    buyPlayerTruck: buyPlayerTruck,
+    repair: repair,
+    buyUpgrade: buyUpgrade,
+    setPaint: setPaint,
+    setCharacterColor: setCharacterColor,
+    damage: damage,
+    rename: rename,
+    setProfile: setProfile,
+    reset: reset,
+    save: save,
+    touch: touch,
+    markDirty: markDirty,
+    subscribe: subscribe,
   };
 
-  store.data = load();
-  TC.store = store;
+  Object.defineProperty(TC.store, 'data', {
+    get: function () { return store.data; },
+    set: function (v) { store.data = v; },
+  });
 
-  // Salva sozinho (a cada 4 s se houve mudança) e ao sair/ocultar a aba
-  setInterval(function () { if (dirty) store.save(); }, 4000);
   window.addEventListener('pagehide', store.save);
   document.addEventListener('visibilitychange', function () { if (document.hidden) store.save(); });
 })();
