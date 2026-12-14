@@ -1,275 +1,337 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#10161c" />
-  <title>TRUCK CITY - Fase 4</title>
-  <!-- ?v=8 evita que o GitHub Pages/navegador sirva arquivos antigos do cache -->
-  <link rel="stylesheet" href="css/style.css?v=8" />
-  <link rel="stylesheet" href="css/extra.css?v=9" />
-  <link rel="stylesheet" href="css/fleet.css?v=8" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Trucker City — Simulador de Caminhão &amp; Empresa</title>
+<link rel="stylesheet" href="css/game.css" />
+<link rel="stylesheet" href="css/pc.css" />
+<link rel="stylesheet" href="css/phone.css" />
 </head>
 <body>
+<div id="app">
+  <canvas id="game"></canvas>
 
-  <!-- Canvas do Phaser entra aqui -->
-  <div id="game-container"></div>
-
-  <!-- TELA DE CONFIGURAÇÃO INICIAL -->
-  <div id="setup">
-    <div id="step-device" class="panel">
-      <h1>TRUCK CITY</h1>
-      <p class="question">Você está jogando no PC ou Celular?</p>
-      <button class="big" data-device="pc">PC</button>
-      <button class="big" data-device="mobile">Celular</button>
+  <div id="hud">
+    <div id="hud-top">
+      <div class="badge" id="b-company">
+        <span class="dot"></span>
+        <span id="company-name">Minha Transportadora</span>
+      </div>
+      <div class="badge" id="b-money">
+        <span class="lbl">SALDO</span>
+        <span class="val" id="money-val">$ 5.000</span>
+      </div>
+      <div class="badge" id="b-mission">
+        <span class="lbl">CONTRATO</span>
+        <span class="val" id="mission-val">Nenhum ativo</span>
+      </div>
+      <div class="badge" id="b-mp-status" style="display:none">
+        <span class="dot"></span>
+        <span id="mp-status-val">Sala</span>
+      </div>
     </div>
 
-    <div id="step-mobile" class="panel hidden">
-      <h1>TRUCK CITY</h1>
-      <p class="question">Como prefere dirigir o caminhão?</p>
-      <button class="big" data-mode="buttons">Botões direcionais na tela</button>
-      <button class="big" data-mode="wheel">Volante virtual + Pedais</button>
-      <button class="ghost" id="btn-back">&larr; Voltar</button>
-    </div>
-
-    <div id="step-profile" class="panel profile-panel hidden">
-      <h1>Seu Perfil</h1>
-      <p class="question">Defina sua identidade no jogo</p>
-      <label>Nome do Jogador<input id="profile-player" type="text" maxlength="24" autocomplete="nickname" /></label>
-      <label>Nome da Construtora<input id="profile-company" type="text" maxlength="24" autocomplete="organization" /></label>
-      <fieldset id="profile-colors" class="profile-colors">
-        <legend>Cor do personagem</legend>
-      </fieldset>
-      <button class="big" id="btn-profile-save" type="button">Salvar e continuar</button>
-      <button class="ghost" id="btn-profile-back" type="button">&larr; Voltar</button>
-    </div>
-
-    <div id="step-game-mode" class="panel mode-panel hidden">
-      <h1>Escolha o modo</h1>
-      <div class="mode-tabs" role="tablist">
-        <button class="mode-tab selected" data-game-mode="adventure" type="button">Modo Aventura</button>
-        <button class="mode-tab" data-game-mode="multiplayer" type="button">Modo Multiplayer</button>
+    <div id="hud-bottom">
+      <div id="speedo">
+        <div id="speed-num">0</div>
+        <div id="speed-unit">KM/H</div>
+        <div id="gear-ind">N</div>
       </div>
-      <div class="mode-copy" id="mode-copy">
-        <b>Modo clássico solo</b>
-        <span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span>
-      </div>
-      <button class="big" id="btn-mode-continue" type="button">Continuar</button>
-      <button class="ghost" id="btn-mode-back" type="button">&larr; Voltar</button>
-    </div>
-
-    <div id="step-multiplayer" class="panel multiplayer-panel hidden">
-      <h1>Multiplayer</h1>
-      <div class="mode-tabs" role="tablist">
-        <button class="mode-tab selected" data-mp-action="join" type="button">Entrar em Sala</button>
-        <button class="mode-tab" data-mp-action="create" type="button">Criar Sala</button>
-      </div>
-      <div id="mp-join" class="mp-view">
-        <label>Código da sala<input id="mp-room-code" type="text" maxlength="10" placeholder="TRUCK-1234" autocomplete="off" /></label>
-        <button class="big" id="btn-mp-join" type="button">Conectar</button>
-      </div>
-      <div id="mp-create" class="mp-view hidden">
-        <div class="room-code-row hidden" id="mp-room-code-row"><span>Código da sala</span><b id="mp-room-code-display"></b><button class="btn" id="btn-mp-copy" type="button">Copiar</button></div>
-        <div class="mp-rule">
-          <label><input type="radio" name="mp-rule" value="zero" checked /> Começar do Zero</label>
-          <label><input type="radio" name="mp-rule" value="shared" /> Carreira Compartilhada</label>
-        </div>
-        <label class="mp-shared-money"><input id="mp-shared-money" type="checkbox" /> Dinheiro Compartilhado</label>
-        <label class="mp-shared-money"><input id="mp-shared-missions" type="checkbox" /> Missões Compartilhadas</label>
-        <div class="mp-difficulty" aria-label="Dificuldade">
-          <button type="button" data-mp-diff="easy" class="mode-tab selected">Fácil</button>
-          <button type="button" data-mp-diff="medium" class="mode-tab">Médio</button>
-          <button type="button" data-mp-diff="hard" class="mode-tab">Difícil</button>
-        </div>
-        <button class="big" id="btn-mp-host-start" type="button">Criar sala</button>
-      </div>
-      <div id="mp-lobby" class="mp-lobby hidden">
-        <h2>Sala <span id="mp-lobby-code"></span></h2>
-        <div id="mp-player-list"></div>
-        <div class="room-code-row"><span>Código</span><b id="mp-lobby-code-copy"></b><button class="btn" id="btn-mp-lobby-copy" type="button">Copiar</button></div>
-        <div id="mp-company-setup" class="hidden" style="margin:10px 0;padding:10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(10,16,28,.65)">
-          <label>Nome da Transportadora nesta partida<input id="mp-room-company" type="text" maxlength="24" placeholder="Ex.: Frota União" autocomplete="off" /></label>
-          <div style="display:flex;gap:8px;margin-top:8px">
-            <button class="big" id="btn-mp-confirm-start" type="button" style="flex:1">Confirmar e iniciar</button>
-            <button class="ghost" id="btn-mp-cancel-start" type="button">Cancelar</button>
-          </div>
-        </div>
-        <div id="mp-host-save-row" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
-          <button class="btn" id="btn-mp-load-save" type="button">Carregar progresso salvo</button>
-        </div>
-        <button class="big" id="btn-mp-start" type="button">Começar a partida</button>
-        <span id="mp-lobby-state"></span>
-      </div>
-      <p id="mp-status" class="mp-status"></p>
-      <button class="ghost" id="btn-mp-back" type="button">&larr; Voltar</button>
-    </div>
-
-    <!-- ETAPA 1: escolha de dificuldade (vem depois de PC/Celular) -->
-    <div id="step-difficulty" class="panel hidden">
-      <h1>TRUCK CITY</h1>
-      <p class="question">Escolha a dificuldade</p>
-      <div id="diff-list">
-        <button class="diff-card" data-diff="easy" type="button">
-          <span class="diff-name">F&aacute;cil</span>
-          <span class="diff-desc">Mapa cl&aacute;ssico compacto em formato de cruz. Entregas r&aacute;pidas, ideal para aprender e testar.</span>
-          <span class="diff-tag" data-for="easy"></span>
-        </button>
-        <button class="diff-card" data-diff="medium" type="button">
-          <span class="diff-name">M&eacute;dio</span>
-          <span class="diff-desc">Rotas e BRs mais longas, com acessos rurais a s&iacute;tios e áreas de entrega.</span>
-          <span class="diff-tag" data-for="medium"></span>
-        </button>
-        <button class="diff-card" data-diff="hard" type="button">
-          <span class="diff-name">Dif&iacute;cil</span>
-          <span class="diff-desc">BRs e estradas bem mais longas, com mais dist&acirc;ncia entre acessos rurais.</span>
-          <span class="diff-tag" data-for="hard"></span>
-        </button>
-      </div>
-      <button class="ghost" id="btn-diff-back" type="button">&larr; Voltar</button>
+      <div id="hint">WASD / Setas para dirigir · E entrar/sair · C câmera · P PC · M mapa · F lanterna · H buzina</div>
     </div>
   </div>
 
-  <!-- HUD -->
-  <div id="hud" class="hidden">
-    <div id="hud-box">
-      <div id="hud-money"><span class="coin">$</span><b id="money-val">0</b></div>
-      <div id="hud-line">A pé</div>
-      <div id="hud-status"></div>
-      <div id="hud-help"></div>
-    </div>
-
-    <!-- Painel da missão (canto superior direito) -->
-    <div id="mission-box" class="hidden">
-      <div class="m-head"><span class="m-tag">MISS&Atilde;O</span><span id="m-time" class="m-time"></span></div>
-      <div id="m-title"></div>
-      <div id="m-step"></div>
-      <div id="m-prog" class="hidden">
-        <div class="bar"><i id="m-prog-bar"></i></div>
-        <span id="m-prog-label"></span>
-      </div>
-      <div id="m-nav" class="hidden">
-        <svg id="nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 12h14M13 6l6 6-6 6"/>
-        </svg>
-        <span id="nav-dist"></span>
-      </div>
-    </div>
-
-    <div id="hud-msg"></div>
-
-    <div id="banner">
-      <div id="banner-title"></div>
-      <div id="banner-sub"></div>
-    </div>
-
-    <!-- Resumo de entrega -->
-    <div id="summary" class="hidden"></div>
+  <!-- Botões rápidos no canto superior direito -->
+  <div id="top-actions">
+    <button id="btn-mp" class="hud-btn" title="Multiplayer P2P (U)">
+      <span class="ic">👥</span>
+      <span class="tx">Sala</span>
+    </button>
+    <button id="btn-phone" class="hud-btn" title="Celular (Tab / B)">
+      <span class="ic">📱</span>
+      <span class="tx">Celular</span>
+      <span class="badge-dot" id="phone-dot"></span>
+    </button>
+    <button id="btn-map" class="hud-btn" title="Mapa da Cidade (M)">
+      <span class="ic">🗺️</span>
+      <span class="tx">Mapa</span>
+    </button>
+    <button id="btn-pc" class="hud-btn" title="Computador da Empresa (P)">
+      <span class="ic">💻</span>
+      <span class="tx">PC</span>
+    </button>
   </div>
 
-  <!-- BOTÃO CONTEXTUAL (oculto por padrão; fixo no canto inferior direito) -->
-  <button id="btn-action" type="button">
-    <span id="action-label"></span><span class="key">E</span>
-  </button>
+  <!-- Aviso de contexto (entrar no caminhão, abrir PC, interagir) -->
+  <div id="prompt">
+    <span class="key" id="prompt-key">E</span>
+    <span id="prompt-text">Entrar no Caminhão</span>
+  </div>
 
-  <!-- CELULAR MÓVEL: canto inferior direito; só aparece a pé, depois de comprado (ver extra.css) -->
-  <button id="btn-phone" type="button" aria-label="Abrir celular" title="Celular">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M11 18.5h2"/></svg>
-  </button>
+  <!-- Mensagem central temporária -->
+  <div id="flash"></div>
 
-  <!-- CONTROLES MOBILE -->
-  <div id="controls" class="hidden">
-
-    <!-- Opção A: botões direcionais -->
-    <div id="dpad">
-      <button class="ctl" data-hold="up">&#9650;</button>
-      <button class="ctl" data-hold="left">&#9664;</button>
-      <button class="ctl" data-hold="right">&#9654;</button>
-      <button class="ctl" data-hold="down">&#9660;</button>
+  <!-- Controles Touch (exibidos automaticamente em dispositivos touch ou tela estreita) -->
+  <div id="touch-controls">
+    <div id="touch-steer">
+      <button class="t-btn" id="t-left" aria-label="Esquerda">◀</button>
+      <button class="t-btn" id="t-right" aria-label="Direita">▶</button>
     </div>
-
-    <!-- Opção B: volante (esquerda) + pedais (direita) -->
-    <div id="wheel-wrap">
-      <div id="wheel">
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          <circle cx="50" cy="50" r="42" fill="rgba(0,0,0,.30)" stroke="#e6e6e6" stroke-width="8"/>
-          <circle cx="50" cy="50" r="10" fill="#e6e6e6"/>
-          <line x1="8"  y1="50" x2="40" y2="50" stroke="#e6e6e6" stroke-width="7"/>
-          <line x1="60" y1="50" x2="92" y2="50" stroke="#e6e6e6" stroke-width="7"/>
-          <line x1="50" y1="60" x2="50" y2="92" stroke="#e6e6e6" stroke-width="7"/>
-          <rect x="46" y="3" width="8" height="12" fill="#ffd400"/>
-        </svg>
-      </div>
+    <div id="touch-pedals">
+      <button class="t-btn" id="t-brake" aria-label="Freio / Ré">FREIO</button>
+      <button class="t-btn primary" id="t-gas" aria-label="Acelerar">GÁS</button>
     </div>
-
-    <div id="pedals">
-      <button class="ctl pedal" id="pedal-brake" data-hold="brake">FREIO<br />/ R&Eacute;</button>
-      <button class="ctl pedal" id="pedal-gas" data-hold="gas">ACEL.</button>
+    <div id="touch-actions">
+      <button class="t-btn small" id="t-use">E</button>
+      <button class="t-btn small" id="t-cam">CAM</button>
+      <button class="t-btn small" id="t-horn">📯</button>
     </div>
   </div>
 
-  <!-- COMPUTADOR DA TRANSPORTADORA (TruckOS) / CELULAR -->
-  <div id="pc-ui" class="hidden" role="dialog" aria-label="Computador da transportadora">
-    <div id="os">
-      <div id="os-top">
-        <div class="os-brand">
-          <span class="os-logo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5h11V16H2z"/><path d="M13 9.5h4l3 3.2V16h-7z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/></svg>
-          </span>
-          <b>TruckOS</b>
-          <span id="os-company"></span>
+  <!-- Modal Multiplayer P2P (PeerJS) -->
+  <div id="mp-modal" class="modal" aria-hidden="true">
+    <div class="mp-window">
+      <div class="mp-top">
+        <div class="mp-title">
+          <span class="mp-led"></span>
+          <span>MULTIPLAYER P2P</span>
+          <span class="mp-sub" id="mp-conn-label">Offline</span>
         </div>
-        <div class="os-tray">
-          <span id="os-money" class="chip"></span>
-          <span id="os-clock" class="chip"></span>
-          <button class="os-power" data-act="power" type="button" aria-label="Desligar e voltar ao jogo" title="Desligar e voltar ao jogo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
-          </button>
+        <button id="mp-close" class="mp-x" title="Fechar (Esc)">✕</button>
+      </div>
+      <div id="mp-body" class="mp-body"></div>
+    </div>
+  </div>
+
+  <!-- Computador da Empresa (OS de janela) -->
+  <div id="pc-modal" class="modal" aria-hidden="true">
+    <div id="pc-window">
+      <div id="pc-titlebar">
+        <div id="pc-title">
+          <span class="pc-led"></span>
+          <span id="pc-os-name">TRUCKER-OS v2.4</span>
+          <span id="pc-sub">Terminal da Empresa</span>
+        </div>
+        <div id="pc-win-btns">
+          <button id="pc-minimize" title="Minimizar">─</button>
+          <button id="pc-close" title="Fechar (Esc)">✕</button>
         </div>
       </div>
-
-      <div id="os-desktop">
-        <div id="os-icons"></div>
-        <aside id="os-widgets"></aside>
+      <div id="pc-body">
+        <div id="pc-sidebar"></div>
+        <div id="pc-main"></div>
       </div>
-
-      <section id="os-window" class="hidden">
-        <header id="win-bar">
-          <span id="win-ico"></span>
-          <span id="win-title"></span>
-          <button id="win-close" class="win-btn" data-act="desktop" aria-label="Fechar janela">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
-        </header>
-        <div id="win-body"></div>
-      </section>
-
-      <div id="os-toast"></div>
-
-      <footer id="os-dock">
-        <button class="dock-btn" data-act="desktop" title="Área de trabalho">
-          <span class="tile tone-slate">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-          </span>
-          <span class="dlbl">Início</span>
-        </button>
-        <div id="dock-apps"></div>
-      </footer>
+      <div id="pc-statusbar">
+        <span id="pc-status-left">Pronto</span>
+        <span id="pc-status-right"></span>
+      </div>
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
-  <script src="js/controls.js?v=9"></script>
-  <script src="js/store.js?v=9"></script>
-  <script src="js/art.js?v=8"></script>
-  <script src="js/art2.js?v=8"></script>
-  <script src="js/traffic.js?v=8"></script>
-  <script src="js/content.js?v=8"></script>
-  <script src="js/fleet.js?v=9"></script>
-  <script src="js/pc.js?v=9"></script>
-  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-  <script src="js/game.js?v=9"></script>
-  <!-- convoy.js precisa carregar DEPOIS do game.js (ele embrulha o TC.startGame) -->
-  <script src="js/convoy.js?v=8"></script>
-  <script src="js/multiplayer.js?v=9"></script>
+  <!-- Celular do Motorista -->
+  <div id="phone-modal" class="modal phone-backdrop" aria-hidden="true">
+    <div id="phone-device">
+      <div id="phone-notch">
+        <span id="phone-clock">08:00</span>
+        <span class="phone-island"></span>
+        <span id="phone-sig">5G · 100%</span>
+      </div>
+      <div id="phone-screen"></div>
+      <div id="phone-home-bar">
+        <button id="phone-home-btn" title="Tela inicial"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mapa da Cidade -->
+  <div id="map-modal" class="modal" aria-hidden="true">
+    <div id="map-card">
+      <div id="map-header">
+        <span>Mapa da Rota &amp; Cidade</span>
+        <button id="map-close">✕</button>
+      </div>
+      <canvas id="map-canvas" width="760" height="460"></canvas>
+      <div id="map-legend">
+        <span><i style="background:#38bdf8"></i>Você</span>
+        <span><i style="background:#f59e0b"></i>Caminhão</span>
+        <span><i style="background:#34d399"></i>Coleta</span>
+        <span><i style="background:#f87171"></i>Entrega</span>
+        <span><i style="background:#a78bfa"></i>Escritório / Garagem</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Relatório de Contrato Concluído / Falho -->
+  <div id="result-modal" class="modal" aria-hidden="true">
+    <div id="result-card">
+      <h2 id="res-title">Contrato Concluído!</h2>
+      <p id="res-sub">Carga entregue com sucesso.</p>
+      <div id="res-rows"></div>
+      <button id="res-ok" class="btn primary">Continuar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Carrega PeerJS para multiplayer P2P real entre navegadores -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<script src="js/noise.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/store.js"></script>
+<script src="js/multiplayer.js"></script>
+<script src="js/world.js"></script>
+<script src="js/map.js"></script>
+<script src="js/pc.js"></script>
+<script src="js/phone.js"></script>
+<script src="js/game.js"></script>
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const G = window.TC.game;
+  G.init();
+
+  const pcModal = document.getElementById('pc-modal');
+  const mapModal = document.getElementById('map-modal');
+  const phoneModal = document.getElementById('phone-modal');
+  const mpModal = document.getElementById('mp-modal');
+  const resultModal = document.getElementById('result-modal');
+
+  function anyModalOpen() {
+    return [pcModal, mapModal, phoneModal, mpModal, resultModal].some(m => m.classList.contains('open'));
+  }
+
+  function openPC() {
+    if (mapModal.classList.contains('open') || phoneModal.classList.contains('open') || mpModal.classList.contains('open')) return;
+    pcModal.classList.add('open');
+    G.setPaused(true);
+    window.TC.pc.open();
+  }
+  function closePC() {
+    pcModal.classList.remove('open');
+    window.TC.pc.close();
+    if (!anyModalOpen()) G.setPaused(false);
+  }
+
+  function openPhone() {
+    if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || mpModal.classList.contains('open')) return;
+    phoneModal.classList.add('open');
+    G.setPaused(true);
+    window.TC.phone.open();
+  }
+  function closePhone() {
+    phoneModal.classList.remove('open');
+    window.TC.phone.close();
+    if (!anyModalOpen()) G.setPaused(false);
+  }
+
+  function openMP() {
+    if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || phoneModal.classList.contains('open')) return;
+    mpModal.classList.add('open');
+    G.setPaused(true);
+    if (window.TC.multiplayer) window.TC.multiplayer.open();
+  }
+  function closeMP() {
+    mpModal.classList.remove('open');
+    if (window.TC.multiplayer) window.TC.multiplayer.close();
+    if (!anyModalOpen()) G.setPaused(false);
+  }
+
+  function openMap() {
+    if (pcModal.classList.contains('open') || phoneModal.classList.contains('open') || mpModal.classList.contains('open')) return;
+    mapModal.classList.add('open');
+    G.setPaused(true);
+    window.TC.map.draw(G);
+  }
+  function closeMap() {
+    mapModal.classList.remove('open');
+    if (!anyModalOpen()) G.setPaused(false);
+  }
+
+  document.getElementById('btn-pc').addEventListener('click', () => {
+    pcModal.classList.contains('open') ? closePC() : openPC();
+  });
+  document.getElementById('pc-close').addEventListener('click', closePC);
+  document.getElementById('pc-minimize').addEventListener('click', closePC);
+
+  document.getElementById('btn-mp').addEventListener('click', () => {
+    mpModal.classList.contains('open') ? closeMP() : openMP();
+  });
+  document.getElementById('mp-close').addEventListener('click', closeMP);
+
+  document.getElementById('btn-phone').addEventListener('click', () => {
+    phoneModal.classList.contains('open') ? closePhone() : openPhone();
+  });
+  document.getElementById('phone-home-btn').addEventListener('click', closePhone);
+
+  document.getElementById('btn-map').addEventListener('click', () => {
+    mapModal.classList.contains('open') ? closeMap() : openMap();
+  });
+  document.getElementById('map-close').addEventListener('click', closeMap);
+
+  document.getElementById('res-ok').addEventListener('click', () => {
+    resultModal.classList.remove('open');
+    if (!anyModalOpen()) G.setPaused(false);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (pcModal.classList.contains('open')) { closePC(); return; }
+      if (phoneModal.classList.contains('open')) { closePhone(); return; }
+      if (mpModal.classList.contains('open')) { closeMP(); return; }
+      if (mapModal.classList.contains('open')) { closeMap(); return; }
+    }
+    if (e.key === 'p' || e.key === 'P') {
+      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+      e.preventDefault();
+      pcModal.classList.contains('open') ? closePC() : openPC();
+    }
+    if (e.key === 'u' || e.key === 'U') {
+      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+      e.preventDefault();
+      mpModal.classList.contains('open') ? closeMP() : openMP();
+    }
+    if (e.key === 'Tab' || e.key === 'b' || e.key === 'B') {
+      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (pcModal.classList.contains('open') || mapModal.classList.contains('open') || mpModal.classList.contains('open')) return;
+      e.preventDefault();
+      phoneModal.classList.contains('open') ? closePhone() : openPhone();
+    }
+    if (e.key === 'm' || e.key === 'M') {
+      if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+      e.preventDefault();
+      mapModal.classList.contains('open') ? closeMap() : openMap();
+    }
+  });
+
+  window.TC.ui = {
+    openPC,
+    closePC,
+    openPhone,
+    closePhone,
+    openMP,
+    closeMP,
+    openMap,
+    closeMap,
+    flash(msg, ms = 2400) {
+      const f = document.getElementById('flash');
+      f.textContent = msg;
+      f.classList.add('show');
+      clearTimeout(window.TC.ui._ft);
+      window.TC.ui._ft = setTimeout(() => f.classList.remove('show'), ms);
+    },
+    showResult({ win, title, sub, rows }) {
+      const card = document.getElementById('result-card');
+      card.className = win ? 'win' : 'fail';
+      document.getElementById('res-title').textContent = title;
+      document.getElementById('res-sub').textContent = sub;
+      document.getElementById('res-rows').innerHTML = rows.map(r =>
+        `<div class="res-row"><span>${r.label}</span><b class="${r.cls || ''}">${r.val}</b></div>`
+      ).join('');
+      resultModal.classList.add('open');
+      G.setPaused(true);
+    },
+  };
+});
+</script>
 </body>
 </html>
