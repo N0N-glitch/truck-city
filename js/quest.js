@@ -249,11 +249,9 @@
 
     if (finished) {
       d.quest.stage = 'done';
-      d.money += REWARD.money;
-      d.earned += REWARD.money;
+      S.creditMoney(REWARD.money, 'Recompensa: casinha do morador');
       d.levelBonus = Math.min(10, (d.levelBonus || 0) + REWARD.levels);
       d.reputation = (d.reputation || 0) + REWARD.reputation;
-      S.logTx('Recompensa: casinha do morador', REWARD.money);
       d.history.unshift({ t: Date.now(), title: 'Casinha do morador concluída', total: REWARD.money });
       if (d.history.length > 12) d.history.length = 12;
       html =

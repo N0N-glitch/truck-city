@@ -128,8 +128,9 @@ body.phone-owned:not(.is-driving) #btn-action {
 .room-code-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .room-code-row b { flex: 1; min-width: 120px; letter-spacing: 1px; font-size: 20px; }
 .mp-rule { display: grid; gap: 6px; margin: 10px 0; }
-.mp-rule label { flex-direction: row; align-items: center; }
+.mp-rule label, .mp-shared-money { flex-direction: row; align-items: center; }
 .mp-rule input { min-height: 18px; width: 18px; }
+.mp-shared-money input { min-height: 18px; width: 18px; }
 .mp-difficulty { display: flex; gap: 6px; margin: 10px 0 14px; }
 .mp-lobby { padding: 12px; border-radius: 14px; background: rgba(255,255,255,.07); }
 .mp-player { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); }

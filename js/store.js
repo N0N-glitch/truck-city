@@ -72,6 +72,7 @@
       playerName: 'Jogador',
       characterColor: '#2d7ff9',
       characterColorsOwned: ['#2d7ff9'],
+      playerTruck: true,
       money: 500,
       earned: 0,
       spent: 0,
@@ -164,13 +165,14 @@
         company: store.data.company,
         characterColor: store.data.characterColor,
         characterColorsOwned: (store.data.characterColorsOwned || []).slice(),
+        playerTruck: store.data.playerTruck !== false,
       } : null;
       store.data = identity ? Object.assign(fresh(), identity) : fresh();
       store.save();
       store.touch();
     },
 
-    beginMultiplayer: function (rule) {
+    beginMultiplayer: function (rule, hasStartingTruck) {
       if (!multiplayerActive) multiplayerSnapshot = JSON.stringify(store.data);
       multiplayerActive = true;
       if (rule === 'zero') {
@@ -180,7 +182,9 @@
           characterColor: store.data.characterColor,
           characterColorsOwned: store.data.characterColorsOwned.slice(),
         };
-        store.data = Object.assign(fresh(), identity);
+        store.reset();
+        Object.assign(store.data, identity);
+        store.data.playerTruck = !!hasStartingTruck;
         store.touch();
       }
       return true;
@@ -249,9 +253,25 @@
     spend: function (amount, label) {
       const d = store.data;
       if (d.money < amount) return false;
-      d.money -= amount;
+      if (TC.multiplayer && TC.multiplayer.isSharedMoney && TC.multiplayer.isSharedMoney()) {
+        if (!TC.multiplayer.changeMoney(-amount)) return false;
+      } else {
+        d.money -= amount;
+      }
       d.spent += amount;
       store.logTx(label, -amount);
+      return true;
+    },
+
+    creditMoney: function (amount, label) {
+      if (!Number.isFinite(amount) || amount < 0) return false;
+      if (TC.multiplayer && TC.multiplayer.isSharedMoney && TC.multiplayer.isSharedMoney()) {
+        if (!TC.multiplayer.changeMoney(amount)) return false;
+      } else {
+        store.data.money += amount;
+      }
+      store.data.earned += amount;
+      if (label) store.logTx(label, amount);
       return true;
     },
 
@@ -264,6 +284,15 @@
       store.touch();
       store.save();
       return { ok: true, msg: 'Celular Móvel adquirido! Use o ícone no canto da tela, a pé.' };
+    },
+
+    buyPlayerTruck: function () {
+      if (store.data.playerTruck) return { ok: false, msg: 'Você já possui um caminhão pessoal.' };
+      if (!store.spend(4000, 'Caminhão pessoal')) return { ok: false, msg: 'Saldo insuficiente para comprar seu caminhão.' };
+      store.data.playerTruck = true;
+      store.touch();
+      store.save();
+      return { ok: true, msg: 'Seu caminhão pessoal está disponível no estacionamento do escritório.' };
     },
 
     /* ----- missões ----- */
@@ -292,9 +321,7 @@
       if (!d.mission) return { ok: false, msg: 'Nenhum contrato ativo.' };
       const pen = store.cancelPenalty();
       if (pen > 0) {
-        d.money -= pen;
-        d.spent += pen;
-        store.logTx('Multa por cancelar contrato', -pen);
+        store.spend(pen, 'Multa por cancelar contrato');
       }
       d.mission = null;
       store.touch();
@@ -318,10 +345,8 @@
       const dmg = Math.round((base * dmgPct) / 100);
       const total = Math.max(0, base + bonus - late - dmg);
 
-      d.money += total;
-      d.earned += total;
+      store.creditMoney(total, 'Entrega: ' + c.title);
       d.deliveries += 1;
-      store.logTx('Entrega: ' + c.title, total);
       d.history.unshift({ t: Date.now(), title: c.title, total: total });
       if (d.history.length > 12) d.history.length = 12;
       d.mission = null;
