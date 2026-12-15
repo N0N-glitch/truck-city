@@ -1,1066 +1,201 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Trucker City — Simulador de Caminhão &amp; Empresa</title>
-<link rel="stylesheet" href="css/style.css" />
-<link rel="stylesheet" href="css/extra.css" />
-<link rel="stylesheet" href="css/fleet.css" />
-<link rel="stylesheet" href="css/story.css" />
-<style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
-
-  #setup {
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    max-height: 100dvh;
-    padding: 18px 12px 32px;
-    box-sizing: border-box;
-  }
-
-  #setup .panel {
-    width: min(92vw, 440px);
-    box-sizing: border-box;
-    border-radius: 18px;
-    padding: 22px 20px;
-    margin: auto;
-  }
-
-  #setup .panel h1 {
-    margin: 0 0 6px;
-    letter-spacing: 0.04em;
-  }
-
-  #setup .panel .question {
-    margin: 0 0 16px;
-    opacity: 0.85;
-  }
-
-  #step-profile input[type="text"] {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 12px 14px;
-    margin-bottom: 10px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(10, 16, 24, 0.72);
-    color: #fff;
-    font-size: 15px;
-    outline: none;
-  }
-
-  #step-profile input[type="text"]:focus {
-    border-color: #f5b82e;
-  }
-
-  #profile-colors {
-    border: none;
-    margin: 8px 0 16px;
-    padding: 4px 0 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
-  }
-
-  #profile-colors legend {
-    width: 100%;
-    text-align: center;
-    font-size: 13px;
-    opacity: 0.85;
-    margin-bottom: 8px;
-    padding: 0;
-  }
-
-  #profile-colors .color-choice {
-    width: 26px;
-    height: 26px;
-    min-width: 26px;
-    min-height: 26px;
-    padding: 0;
-    border-radius: 999px;
-    border: 2px solid rgba(255, 255, 255, 0.28);
-    cursor: pointer;
-    transition: transform 0.14s ease, border-color 0.14s ease;
-  }
-
-  #profile-colors .color-choice.selected {
-    transform: scale(1.18);
-    border-color: #ffffff;
-    box-shadow: 0 0 0 2px rgba(245, 184, 46, 0.75);
-  }
-
-  #mode-copy {
-    margin: 12px 0 10px;
-    font-size: 13px;
-    line-height: 1.45;
-    opacity: 0.9;
-  }
-
-  #mode-copy b {
-    display: block;
-    margin-bottom: 2px;
-    color: #ffd978;
-  }
-
-  .mp-top-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 12px;
-  }
-
-  .mp-top-btn {
-    padding: 12px 10px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(245, 184, 46, 0.16);
-    color: #fff;
-    font-weight: 700;
-    font-size: 14px;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-  }
-
-  .mp-top-btn.active {
-    background: #f5b82e;
-    color: #111827;
-    border-color: #ffd978;
-  }
-
-  .mp-main-panel {
-    text-align: left;
-    padding: 14px;
-    border-radius: 14px;
-    background: rgba(10, 16, 24, 0.68);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    margin-bottom: 12px;
-  }
-
-  .mp-main-panel h3 {
-    margin: 0 0 6px;
-    font-size: 15px;
-    color: #ffd978;
-  }
-
-  .mp-main-panel p {
-    margin: 0 0 12px;
-    font-size: 13px;
-    line-height: 1.45;
-    opacity: 0.88;
-  }
-
-  .mp-step-badge {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(245, 184, 46, 0.18);
-    color: #ffd978;
-    margin-bottom: 8px;
-  }
-
-  .mp-field-label {
-    display: block;
-    font-size: 12px;
-    opacity: 0.8;
-    margin: 8px 0 5px;
-  }
-
-  .mp-input {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 11px 13px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(5, 9, 14, 0.78);
-    color: #fff;
-    font-size: 14px;
-    outline: none;
-  }
-
-  .mp-input:focus {
-    border-color: #f5b82e;
-  }
-
-  .mp-choice-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 8px 0 12px;
-  }
-
-  .mp-choice-btn {
-    width: 100%;
-    text-align: left;
-    padding: 11px 13px;
-    border-radius: 11px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    background: rgba(255, 255, 255, 0.05);
-    color: #fff;
-    cursor: pointer;
-    font-size: 13.5px;
-    line-height: 1.35;
-  }
-
-  .mp-choice-btn.selected {
-    border-color: #f5b82e;
-    background: rgba(245, 184, 46, 0.18);
-    color: #ffd978;
-  }
-
-  .mp-choice-btn small {
-    display: block;
-    color: #e2e8f0;
-    opacity: 0.82;
-    font-size: 12px;
-    margin-top: 2px;
-  }
-
-  .mp-opt-check {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 13px;
-    line-height: 1.35;
-    margin: 10px 0;
-    cursor: pointer;
-  }
-
-  .mp-opt-check input:disabled + span {
-    opacity: 0.45;
-  }
-
-  .mp-nav-row {
-    display: flex;
-    gap: 8px;
-    margin-top: 12px;
-  }
-
-  .mp-nav-row button {
-    flex: 1;
-  }
-
-  .mp-lobby-card {
-    margin-top: 12px;
-    padding: 12px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-  }
-
-  .mp-lobby-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-
-  .mp-code-label {
-    font-family: monospace;
-    font-size: 14px;
-    font-weight: 700;
-    color: #ffd978;
-    word-break: break-all;
-  }
-
-  .mp-copy-btn {
-    padding: 7px 11px;
-    border-radius: 8px;
-    border: 1px solid rgba(245, 184, 46, 0.55);
-    background: rgba(245, 184, 46, 0.18);
-    color: #ffd978;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .mp-roster {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .mp-roster-item {
-    display: grid;
-    grid-template-columns: 18px 1fr auto;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 9px;
-    background: rgba(5, 9, 14, 0.65);
-    font-size: 13px;
-  }
-
-  .mp-dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 999px;
-    border: 2px solid rgba(255, 255, 255, 0.75);
-    display: inline-block;
-  }
-
-  .mp-roster-name {
-    font-weight: 600;
-    color: #fff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mp-roster-role {
-    font-size: 11.5px;
-    color: #93c5fd;
-  }
-
-  .mp-status-text {
-    margin-top: 10px;
-    font-size: 12.5px;
-    color: #93c5fd;
-    min-height: 16px;
-  }
-
-  .mp-footer-enter {
-    margin-bottom: 10px;
-  }
-
-  #dlg {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(0, 0, 0, 0.45);
-    box-sizing: border-box;
-  }
-
-  #dlg .dlg-box {
-    width: min(94vw, 560px);
-    background: rgba(16, 23, 34, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 16px;
-    padding: 18px 20px;
-    color: #fff;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  }
-
-  #dlg .dlg-name {
-    font-weight: 700;
-    font-size: 14px;
-    margin-bottom: 6px;
-    color: #ffd978;
-  }
-
-  #dlg .dlg-name.me { color: #60a5fa; }
-  #dlg .dlg-name.npc { color: #fbbf24; }
-  #dlg .dlg-name.sys { color: #34d399; }
-
-  #dlg .dlg-text {
-    font-size: 15px;
-    line-height: 1.5;
-    margin-bottom: 14px;
-  }
-
-  #dlg .dlg-choices {
-    display: flex;
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-
-  #dlg .dlg-hint {
-    font-size: 12px;
-    opacity: 0.7;
-    text-align: right;
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#10161c" />
+  <title>TRUCK CITY - Fase 4</title>
+  <!-- ?v=8 evita que o GitHub Pages/navegador sirva arquivos antigos do cache -->
+  <link rel="stylesheet" href="css/style.css?v=8" />
+  <link rel="stylesheet" href="css/extra.css?v=8" />
+  <link rel="stylesheet" href="css/fleet.css?v=8" />
 </head>
 <body>
-<div id="setup">
-  <div class="panel" id="step-device">
-    <h1>TRUCK CITY</h1>
-    <p class="question">Como você vai jogar?</p>
-    <button class="big" type="button" data-device="pc">Computador</button>
-    <button class="big" type="button" data-device="mobile">Celular</button>
-  </div>
 
-  <div class="panel hidden" id="step-mobile">
-    <h1>CONTROLES</h1>
-    <p class="question">Escolha o modo no celular</p>
-    <button class="big" type="button" data-mode="buttons">Botões direcionais</button>
-    <button class="big" type="button" data-mode="wheel">Volante + pedais</button>
-    <button class="ghost" type="button" id="btn-back">Voltar</button>
-  </div>
+  <!-- Canvas do Phaser entra aqui -->
+  <div id="game-container"></div>
 
-  <div class="panel hidden" id="step-profile">
-    <h1>PERFIL</h1>
-    <p class="question">Configure seu personagem e empresa</p>
-    <input id="profile-player" type="text" maxlength="24" placeholder="Nome do jogador" />
-    <input id="profile-company" type="text" maxlength="24" placeholder="Nome da transportadora" />
-    <fieldset id="profile-colors"></fieldset>
-    <button class="big" type="button" id="btn-profile-save">Continuar</button>
-    <button class="ghost" type="button" id="btn-profile-back">Voltar</button>
-  </div>
-
-  <div class="panel hidden" id="step-game-mode">
-    <h1>MODO DE JOGO</h1>
-    <p class="question">Escolha como quer jogar</p>
-    <button class="big selected" type="button" data-game-mode="adventure">Modo aventura</button>
-    <button class="big" type="button" data-game-mode="multiplayer">Multiplayer</button>
-    <p id="mode-copy"><b>Modo aventura</b><span>Jogue sua carreira no mapa e mantenha seu progresso salvo.</span></p>
-    <button class="big hidden" type="button" id="btn-mode-continue">Avançar</button>
-    <button class="ghost" type="button" id="btn-mode-back">Voltar</button>
-  </div>
-
-  <div class="panel hidden" id="step-multiplayer">
-    <h1>MULTIPLAYER</h1>
-    <p class="question">Jogue com outros motoristas na sala</p>
-
-    <div class="mp-top-actions">
-      <button class="mp-top-btn active" type="button" id="mp-tab-create">Criar sala</button>
-      <button class="mp-top-btn" type="button" id="mp-tab-join">Entrar na sala</button>
+  <!-- TELA DE CONFIGURAÇÃO INICIAL -->
+  <div id="setup">
+    <div id="step-device" class="panel">
+      <h1>TRUCK CITY</h1>
+      <p class="question">Você está jogando no PC ou Celular?</p>
+      <button class="big" data-device="pc">PC</button>
+      <button class="big" data-device="mobile">Celular</button>
     </div>
 
-    <div class="mp-main-panel">
-      <div id="mp-pane-create">
-        <!-- Etapa 1: Origem do mundo -->
-        <div id="mp-stage-1">
-          <span class="mp-step-badge">Etapa 1 de 3 · Mundo</span>
-          <h3>Como o mundo vai começar?</h3>
-          <p>Escolha se deseja carregar seu save do modo solo ou iniciar um mundo novo.</p>
-
-          <div class="mp-choice-list">
-            <button class="mp-choice-btn selected" type="button" data-mp-source="solo">
-              <b>Carregar do modo solo</b>
-              <small>Mantém dinheiro, celular, frota e progresso do seu save solo.</small>
-            </button>
-            <button class="mp-choice-btn" type="button" data-mp-source="new">
-              <b>Mundo novo</b>
-              <small>Começa do zero com $ 500 iniciais.</small>
-            </button>
-          </div>
-
-          <button class="big" type="button" id="mp-next-1">Próximo</button>
-        </div>
-
-        <!-- Etapa 2: Dificuldade -->
-        <div class="hidden" id="mp-stage-2">
-          <span class="mp-step-badge">Etapa 2 de 3 · Dificuldade</span>
-          <h3>Escolha a dificuldade</h3>
-          <p>Dinheiro inicial padrão: <b>$ 500</b>.</p>
-
-          <div class="mp-choice-list" id="mp-diff-list">
-            <button class="mp-choice-btn selected" type="button" data-mp-diff="easy">
-              <b>Fácil</b>
-              <small>Dinheiro inicial: $ 500</small>
-            </button>
-            <button class="mp-choice-btn" type="button" data-mp-diff="medium">
-              <b>Médio</b>
-              <small>Dinheiro inicial: $ 500</small>
-            </button>
-            <button class="mp-choice-btn" type="button" data-mp-diff="hard">
-              <b>Difícil</b>
-              <small>Dinheiro inicial: $ 500</small>
-            </button>
-          </div>
-
-          <div class="mp-nav-row">
-            <button class="ghost" type="button" id="mp-back-2">Anterior</button>
-            <button class="big" type="button" id="mp-next-2">Próximo</button>
-          </div>
-        </div>
-
-        <!-- Etapa 3: Opções secundárias e Gerar sala -->
-        <div class="hidden" id="mp-stage-3">
-          <span class="mp-step-badge">Etapa 3 de 3 · Opções da sala</span>
-          <h3>Opções da sala</h3>
-          <p>Ajuste as opções secundárias e gere o código da sala.</p>
-
-          <label class="mp-field-label" for="mp-create-name">Nome da sala</label>
-          <input class="mp-input" id="mp-create-name" type="text" maxlength="32" placeholder="Sala Trucker City" />
-
-          <label class="mp-field-label" for="mp-create-code">Código da sala (opcional)</label>
-          <input class="mp-input" id="mp-create-code" type="text" maxlength="16" placeholder="TRUQUE/123" />
-
-          <label class="mp-opt-check" id="mp-lbl-money">
-            <input type="checkbox" id="mp-opt-money" />
-            <span>Dinheiro compartilhado</span>
-          </label>
-          <label class="mp-opt-check">
-            <input type="checkbox" id="mp-opt-missions" />
-            <span>Missões compartilhadas</span>
-          </label>
-
-          <button class="big" type="button" id="mp-do-create" style="margin-top:10px">Gerar sala</button>
-
-          <div class="mp-lobby-card hidden" id="mp-lobby-box">
-            <div class="mp-lobby-top">
-              <span class="mp-code-label" id="mp-created-code"></span>
-              <button class="mp-copy-btn" type="button" id="mp-copy-code">Copiar código</button>
-            </div>
-            <div class="mp-roster" id="mp-roster-list"></div>
-          </div>
-
-          <button class="big hidden" type="button" id="mp-enter-game" style="margin-top:10px">Entrar no jogo</button>
-
-          <div class="mp-nav-row">
-            <button class="ghost" type="button" id="mp-back-3">Anterior</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="hidden" id="mp-pane-join">
-        <h3>Entrar em uma sala</h3>
-        <p>Digite o código da sala criada pelo host e clique em Entrar na parte inferior.</p>
-
-        <label class="mp-field-label" for="mp-join-input">Código da sala</label>
-        <input class="mp-input" id="mp-join-input" type="text" maxlength="24" placeholder="TRUQUE/123" autocomplete="off" />
-      </div>
-
-      <div class="mp-status-text" id="mp-feedback"></div>
+    <div id="step-mobile" class="panel hidden">
+      <h1>TRUCK CITY</h1>
+      <p class="question">Como prefere dirigir o caminhão?</p>
+      <button class="big" data-mode="buttons">Botões direcionais na tela</button>
+      <button class="big" data-mode="wheel">Volante virtual + Pedais</button>
+      <button class="ghost" id="btn-back">&larr; Voltar</button>
     </div>
 
-    <button class="big hidden mp-footer-enter" type="button" id="mp-do-join">Entrar</button>
-    <button class="ghost" type="button" id="btn-mp-back">Voltar</button>
-  </div>
-
-  <div class="panel hidden" id="step-difficulty">
-    <h1>DIFICULDADE</h1>
-    <p class="question">Escolha a dificuldade</p>
-    <button class="big" type="button" data-diff="easy">Fácil</button>
-    <span class="diff-tag hidden" data-for="easy"></span>
-    <button class="big" type="button" data-diff="medium">Médio</button>
-    <span class="diff-tag hidden" data-for="medium"></span>
-    <button class="big" type="button" data-diff="hard">Difícil</button>
-    <span class="diff-tag hidden" data-for="hard"></span>
-    <button class="ghost" type="button" id="btn-diff-back">Voltar</button>
-  </div>
-</div>
-
-<div id="game-container"></div>
-
-<div id="hud" class="hidden">
-  <div id="hud-box">
-    <div id="hud-money"><span class="coin">$</span><span id="money-val">5.000</span></div>
-    <div id="hud-line"></div>
-    <div id="hud-status"></div>
-    <div id="hud-help"></div>
-  </div>
-
-  <div id="mission-box" class="hidden">
-    <div class="m-head">
-      <span class="m-tag">CONTRATO</span>
-      <span class="m-time" id="m-time"></span>
-    </div>
-    <div id="m-title"></div>
-    <div id="m-step"></div>
-    <div id="m-prog" class="hidden">
-      <div class="bar"><i id="m-prog-bar"></i></div>
-      <span id="m-prog-label"></span>
-    </div>
-    <div id="m-nav" class="hidden">
-      <svg id="nav-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 2L19 20L12 15.5L5 20L12 2Z" />
-      </svg>
-      <span id="nav-dist"></span>
-    </div>
-  </div>
-
-  <div id="banner">
-    <div id="banner-title"></div>
-    <div id="banner-sub"></div>
-  </div>
-
-  <div id="summary" class="hidden"></div>
-  <div id="hud-msg"></div>
-</div>
-
-<div id="controls" class="hidden">
-  <div id="dpad">
-    <button class="ctl" type="button" data-hold="up">▲</button>
-    <button class="ctl" type="button" data-hold="left">◀</button>
-    <button class="ctl" type="button" data-hold="right">▶</button>
-    <button class="ctl" type="button" data-hold="down">▼</button>
-  </div>
-
-  <div id="wheel-wrap">
-    <div id="wheel">
-      <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="8">
-        <circle cx="60" cy="60" r="46" />
-        <circle cx="60" cy="60" r="14" fill="currentColor" stroke="none" />
-        <line x1="14" y1="60" x2="46" y2="60" />
-        <line x1="74" y1="60" x2="106" y2="60" />
-        <line x1="60" y1="74" x2="60" y2="106" />
-      </svg>
-    </div>
-  </div>
-
-  <div id="pedals">
-    <button class="ctl pedal" type="button" id="pedal-brake" data-hold="down">FREIO</button>
-    <button class="ctl pedal" type="button" id="pedal-gas" data-hold="up">GÁS</button>
-  </div>
-</div>
-
-<button id="btn-action" type="button">
-  <span class="key">E</span>
-  <span id="action-label">Ação</span>
-</button>
-
-<button id="btn-phone" type="button" class="hidden" title="Celular">📱</button>
-
-<div id="pc-ui" class="hidden">
-  <div id="os">
-    <div id="os-top">
-      <div class="os-brand">
-        <span class="os-logo">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
-            <rect x="3" y="4" width="18" height="14" rx="2" />
-            <path d="M8 20h8" />
-          </svg>
-        </span>
-        <b>TRUCK-OS</b>
-        <span id="os-company"></span>
-      </div>
-      <div class="os-tray">
-        <span class="chip" id="os-money">$ 5.000</span>
-        <span class="chip" id="os-clock">08:00</span>
-        <button class="os-power" type="button" data-act="power" title="Desligar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 3v9" />
-            <path d="M6.4 6.4a8 8 0 1 0 11.2 0" />
-          </svg>
+    <!-- ETAPA 1: escolha de dificuldade (vem depois de PC/Celular) -->
+    <div id="step-difficulty" class="panel hidden">
+      <h1>TRUCK CITY</h1>
+      <p class="question">Escolha a dificuldade</p>
+      <div id="diff-list">
+        <button class="diff-card" data-diff="easy" type="button">
+          <span class="diff-name">F&aacute;cil</span>
+          <span class="diff-desc">Mapa cl&aacute;ssico compacto em formato de cruz. Entregas r&aacute;pidas, ideal para aprender e testar.</span>
+          <span class="diff-tag" data-for="easy"></span>
+        </button>
+        <button class="diff-card" data-diff="medium" type="button">
+          <span class="diff-name">M&eacute;dio</span>
+          <span class="diff-desc">Rotas e BRs mais longas, com acessos rurais a s&iacute;tios e áreas de entrega.</span>
+          <span class="diff-tag" data-for="medium"></span>
+        </button>
+        <button class="diff-card" data-diff="hard" type="button">
+          <span class="diff-name">Dif&iacute;cil</span>
+          <span class="diff-desc">BRs e estradas bem mais longas, com mais dist&acirc;ncia entre acessos rurais.</span>
+          <span class="diff-tag" data-for="hard"></span>
         </button>
       </div>
+      <button class="ghost" id="btn-diff-back" type="button">&larr; Voltar</button>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-box">
+      <div id="hud-money"><span class="coin">$</span><b id="money-val">0</b></div>
+      <div id="hud-line">A pé</div>
+      <div id="hud-status"></div>
+      <div id="hud-help"></div>
     </div>
 
-    <div id="os-desktop">
-      <div id="os-icons"></div>
-      <div id="os-widgets"></div>
-    </div>
-
-    <div id="os-window" class="hidden">
-      <div id="win-bar">
-        <span id="win-ico"></span>
-        <span id="win-title"></span>
-        <button class="win-btn" type="button" data-act="desktop" title="Fechar">✕</button>
+    <!-- Painel da missão (canto superior direito) -->
+    <div id="mission-box" class="hidden">
+      <div class="m-head"><span class="m-tag">MISS&Atilde;O</span><span id="m-time" class="m-time"></span></div>
+      <div id="m-title"></div>
+      <div id="m-step"></div>
+      <div id="m-prog" class="hidden">
+        <div class="bar"><i id="m-prog-bar"></i></div>
+        <span id="m-prog-label"></span>
       </div>
-      <div id="win-body"></div>
+      <div id="m-nav" class="hidden">
+        <svg id="nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12h14M13 6l6 6-6 6"/>
+        </svg>
+        <span id="nav-dist"></span>
+      </div>
     </div>
 
-    <div id="os-dock">
-      <button class="dock-btn" type="button" data-act="desktop" title="Área de trabalho">
-        <span class="tile tone-blue">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="3" y="4" width="18" height="13" rx="2" />
-            <path d="M8 20h8" />
-          </svg>
-        </span>
-        <span class="dlbl">Início</span>
-      </button>
-      <div id="dock-apps"></div>
+    <div id="hud-msg"></div>
+
+    <div id="banner">
+      <div id="banner-title"></div>
+      <div id="banner-sub"></div>
     </div>
 
-    <div id="os-toast"></div>
+    <!-- Resumo de entrega -->
+    <div id="summary" class="hidden"></div>
   </div>
-</div>
 
-<div id="dlg" class="hidden">
-  <div class="dlg-box">
-    <div class="dlg-name" id="dlg-name"></div>
-    <div class="dlg-text" id="dlg-text"></div>
-    <div class="dlg-choices hidden" id="dlg-choices">
-      <button class="btn primary" type="button" data-ch="yes">Sim</button>
-      <button class="btn danger" type="button" data-ch="no">Não</button>
+  <!-- BOTÃO CONTEXTUAL (oculto por padrão; fixo no canto inferior direito) -->
+  <button id="btn-action" type="button">
+    <span id="action-label"></span><span class="key">E</span>
+  </button>
+
+  <!-- CELULAR MÓVEL: canto inferior direito; só aparece a pé, depois de comprado (ver extra.css) -->
+  <button id="btn-phone" type="button" aria-label="Abrir celular" title="Celular">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M11 18.5h2"/></svg>
+  </button>
+
+  <!-- CONTROLES MOBILE -->
+  <div id="controls" class="hidden">
+
+    <!-- Opção A: botões direcionais -->
+    <div id="dpad">
+      <button class="ctl" data-hold="up">&#9650;</button>
+      <button class="ctl" data-hold="left">&#9664;</button>
+      <button class="ctl" data-hold="right">&#9654;</button>
+      <button class="ctl" data-hold="down">&#9660;</button>
     </div>
-    <div class="dlg-hint" id="dlg-hint">Clique ou pressione Espaço / Enter para continuar</div>
+
+    <!-- Opção B: volante (esquerda) + pedais (direita) -->
+    <div id="wheel-wrap">
+      <div id="wheel">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42" fill="rgba(0,0,0,.30)" stroke="#e6e6e6" stroke-width="8"/>
+          <circle cx="50" cy="50" r="10" fill="#e6e6e6"/>
+          <line x1="8"  y1="50" x2="40" y2="50" stroke="#e6e6e6" stroke-width="7"/>
+          <line x1="60" y1="50" x2="92" y2="50" stroke="#e6e6e6" stroke-width="7"/>
+          <line x1="50" y1="60" x2="50" y2="92" stroke="#e6e6e6" stroke-width="7"/>
+          <rect x="46" y="3" width="8" height="12" fill="#ffd400"/>
+        </svg>
+      </div>
+    </div>
+
+    <div id="pedals">
+      <button class="ctl pedal" id="pedal-brake" data-hold="brake">FREIO<br />/ R&Eacute;</button>
+      <button class="ctl pedal" id="pedal-gas" data-hold="gas">ACEL.</button>
+    </div>
   </div>
-</div>
 
-<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="js/controls.js"></script>
-<script src="js/store.js"></script>
-<script src="js/art.js"></script>
-<script src="js/art2.js"></script>
-<script>
-  (function () {
-    // Garante que ART.createTextures e store.save existam antes de game.js e store.js rodarem
-    const tcArt = window.TC && window.TC.art;
-    if (typeof window.ART === 'undefined') {
-      window.ART = {
-        createTextures(scene) {
-          if (window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
-            return window.TC.art.createTextures(scene);
-          }
-          if (tcArt && typeof tcArt.createTextures === 'function') {
-            return tcArt.createTextures(scene);
-          }
-        }
-      };
-    } else if (typeof window.ART.createTextures !== 'function') {
-      window.ART.createTextures = function (scene) {
-        if (window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
-          return window.TC.art.createTextures(scene);
-        }
-      };
-    }
+  <!-- COMPUTADOR DA TRANSPORTADORA (TruckOS) / CELULAR -->
+  <div id="pc-ui" class="hidden" role="dialog" aria-label="Computador da transportadora">
+    <div id="os">
+      <div id="os-top">
+        <div class="os-brand">
+          <span class="os-logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5h11V16H2z"/><path d="M13 9.5h4l3 3.2V16h-7z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/></svg>
+          </span>
+          <b>TruckOS</b>
+          <span id="os-company"></span>
+        </div>
+        <div class="os-tray">
+          <span id="os-money" class="chip"></span>
+          <span id="os-clock" class="chip"></span>
+          <button class="os-power" data-act="power" type="button" aria-label="Desligar e voltar ao jogo" title="Desligar e voltar ao jogo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+          </button>
+        </div>
+      </div>
 
-    const st = window.TC && window.TC.store;
-    if (st && typeof st.save !== 'function') {
-      st.save = function () {
-        try {
-          if (st.data) localStorage.setItem('truck_city_save_v1', JSON.stringify(st.data));
-        } catch (_) {}
-      };
-    }
-  })();
-</script>
-<script src="js/traffic.js"></script>
-<script>
-  (function () {
-    // Garante que TC.Traffic exista como construtor caso o traffic.js exponha apenas TC.createTraffic
-    const tc = window.TC || (window.TC = {});
-    if (typeof tc.Traffic !== 'function' && typeof tc.createTraffic === 'function') {
-      tc.Traffic = function Traffic(scene) {
-        return tc.createTraffic(scene);
-      };
-    }
-  })();
-</script>
-<script src="js/convoy.js"></script>
-<script src="js/fleet.js"></script>
-<script src="js/quest.js"></script>
-<script src="js/basement.js"></script>
-<script src="js/content.js"></script>
-<script src="js/multiplayer.js"></script>
-<script src="js/pc.js"></script>
-<script src="js/game.js"></script>
-<script>
-  (function () {
-    const st = window.TC && window.TC.store;
-    if (st && typeof st.save !== 'function') {
-      st.save = function () {
-        try {
-          if (st.data) localStorage.setItem('truck_city_save_v1', JSON.stringify(st.data));
-        } catch (_) {}
-      };
-    }
-    if (typeof window.ART !== 'undefined' && typeof window.ART.createTextures !== 'function' && window.TC && window.TC.art && typeof window.TC.art.createTextures === 'function') {
-      window.ART.createTextures = window.TC.art.createTextures.bind(window.TC.art);
-    }
+      <div id="os-desktop">
+        <div id="os-icons"></div>
+        <aside id="os-widgets"></aside>
+      </div>
 
-    const modeButtons = document.querySelectorAll('[data-game-mode]');
-    const modeCopy = document.getElementById('mode-copy');
-    const stepGameMode = document.getElementById('step-game-mode');
-    const stepMultiplayer = document.getElementById('step-multiplayer');
-    const stepDifficulty = document.getElementById('step-difficulty');
+      <section id="os-window" class="hidden">
+        <header id="win-bar">
+          <span id="win-ico"></span>
+          <span id="win-title"></span>
+          <button id="win-close" class="win-btn" data-act="desktop" aria-label="Fechar janela">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </header>
+        <div id="win-body"></div>
+      </section>
 
-    const tabCreate = document.getElementById('mp-tab-create');
-    const tabJoin = document.getElementById('mp-tab-join');
-    const paneCreate = document.getElementById('mp-pane-create');
-    const paneJoin = document.getElementById('mp-pane-join');
+      <div id="os-toast"></div>
 
-    const stage1 = document.getElementById('mp-stage-1');
-    const stage2 = document.getElementById('mp-stage-2');
-    const stage3 = document.getElementById('mp-stage-3');
+      <footer id="os-dock">
+        <button class="dock-btn" data-act="desktop" title="Área de trabalho">
+          <span class="tile tone-slate">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          </span>
+          <span class="dlbl">Início</span>
+        </button>
+        <div id="dock-apps"></div>
+      </footer>
+    </div>
+  </div>
 
-    const createNameInput = document.getElementById('mp-create-name');
-    const createCodeInput = document.getElementById('mp-create-code');
-    const optMoney = document.getElementById('mp-opt-money');
-    const optMissions = document.getElementById('mp-opt-missions');
-    const next1Btn = document.getElementById('mp-next-1');
-    const back2Btn = document.getElementById('mp-back-2');
-    const next2Btn = document.getElementById('mp-next-2');
-    const back3Btn = document.getElementById('mp-back-3');
-
-    const sourceBtns = document.querySelectorAll('[data-mp-source]');
-    const diffBtns = document.querySelectorAll('[data-mp-diff]');
-
-    const doCreateBtn = document.getElementById('mp-do-create');
-    const lobbyBox = document.getElementById('mp-lobby-box');
-    const createdCodeEl = document.getElementById('mp-created-code');
-    const copyCodeBtn = document.getElementById('mp-copy-code');
-    const rosterList = document.getElementById('mp-roster-list');
-    const enterGameBtn = document.getElementById('mp-enter-game');
-    const joinInput = document.getElementById('mp-join-input');
-    const doJoinBtn = document.getElementById('mp-do-join');
-    const feedbackEl = document.getElementById('mp-feedback');
-
-    let mpSource = 'solo'; // 'solo' | 'new'
-    let mpDiff = 'easy';   // 'easy' | 'medium' | 'hard'
-    let lastGeneratedCode = '';
-    const INITIAL_MONEY = { easy: 500, medium: 500, hard: 500 };
-
-    function showPanel(target) {
-      [
-        document.getElementById('step-device'),
-        document.getElementById('step-mobile'),
-        document.getElementById('step-profile'),
-        stepGameMode,
-        stepMultiplayer,
-        stepDifficulty,
-      ].forEach((panel) => {
-        if (panel) panel.classList.toggle('hidden', panel !== target);
-      });
-    }
-
-    function setFeedback(msg) {
-      if (feedbackEl) feedbackEl.textContent = msg || '';
-    }
-
-    function setMpStage(num) {
-      if (stage1) stage1.classList.toggle('hidden', num !== 1);
-      if (stage2) stage2.classList.toggle('hidden', num !== 2);
-      if (stage3) stage3.classList.toggle('hidden', num !== 3);
-      applySourceRules();
-      setFeedback('');
-    }
-
-    function applySourceRules() {
-      const fromSolo = mpSource === 'solo';
-      if (optMoney) {
-        if (fromSolo) {
-          optMoney.checked = false;
-          optMoney.disabled = true;
-        } else {
-          optMoney.disabled = false;
-        }
-      }
-    }
-
-    function getCurrentPlayerInfo() {
-      const inputName = (document.getElementById('profile-player')?.value || '').trim();
-      const storeName = (window.TC?.store?.data?.playerName || '').trim();
-      const name = inputName || storeName || 'Motorista';
-      const selectedColorEl = document.querySelector('#profile-colors .color-choice.selected');
-      const color = selectedColorEl?.dataset?.color
-        || selectedColorEl?.style?.backgroundColor
-        || window.TC?.store?.data?.characterColor
-        || '#2d7ff9';
-      return { name, color };
-    }
-
-    function renderRoster() {
-      if (!rosterList) return;
-      const hostInfo = getCurrentPlayerInfo();
-      const members = [{ name: hostInfo.name, color: hostInfo.color, role: 'Host' }];
-
-      const mp = window.TC && window.TC.multiplayer;
-      if (mp && typeof mp.getPlayers === 'function') {
-        const list = mp.getPlayers() || [];
-        list.forEach((p) => {
-          if (p && p.name && p.name !== hostInfo.name) {
-            members.push({ name: p.name, color: p.color || '#38bdf8', role: 'Na sala' });
-          }
-        });
-      }
-
-      rosterList.innerHTML = '';
-      members.forEach((m) => {
-        const row = document.createElement('div');
-        row.className = 'mp-roster-item';
-
-        const dot = document.createElement('span');
-        dot.className = 'mp-dot';
-        dot.style.background = m.color;
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'mp-roster-name';
-        nameSpan.textContent = m.name;
-
-        const roleSpan = document.createElement('span');
-        roleSpan.className = 'mp-roster-role';
-        roleSpan.textContent = m.role;
-
-        row.appendChild(dot);
-        row.appendChild(nameSpan);
-        row.appendChild(roleSpan);
-        rosterList.appendChild(row);
-      });
-    }
-
-    function switchMpTab(tab) {
-      const isCreate = tab === 'create';
-      if (tabCreate) tabCreate.classList.toggle('active', isCreate);
-      if (tabJoin) tabJoin.classList.toggle('active', !isCreate);
-      if (paneCreate) paneCreate.classList.toggle('hidden', !isCreate);
-      if (paneJoin) paneJoin.classList.toggle('hidden', isCreate);
-      if (doJoinBtn) doJoinBtn.classList.toggle('hidden', isCreate);
-      if (isCreate) setMpStage(1);
-      else setFeedback('');
-    }
-
-    modeButtons.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopImmediatePropagation();
-        const mode = btn.dataset.gameMode;
-        modeButtons.forEach((b) => b.classList.toggle('selected', b === btn));
-
-        if (mode === 'multiplayer') {
-          if (modeCopy) {
-            modeCopy.innerHTML = '<b>Multiplayer</b><span>Crie uma sala ou entre por código para jogar com amigos.</span>';
-          }
-          switchMpTab('create');
-          showPanel(stepMultiplayer);
-        } else {
-          if (modeCopy) {
-            modeCopy.innerHTML = '<b>Modo aventura</b><span>Jogue sua carreira no mapa e mantenha seu progresso salvo.</span>';
-          }
-          showPanel(stepDifficulty);
-        }
-      }, true);
-    });
-
-    if (tabCreate) tabCreate.addEventListener('click', () => switchMpTab('create'));
-    if (tabJoin) tabJoin.addEventListener('click', () => switchMpTab('join'));
-
-    if (next1Btn) next1Btn.addEventListener('click', () => setMpStage(2));
-    if (back2Btn) back2Btn.addEventListener('click', () => setMpStage(1));
-    if (next2Btn) next2Btn.addEventListener('click', () => setMpStage(3));
-    if (back3Btn) back3Btn.addEventListener('click', () => setMpStage(2));
-
-    sourceBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        mpSource = btn.dataset.mpSource || 'solo';
-        sourceBtns.forEach((b) => b.classList.toggle('selected', b === btn));
-        applySourceRules();
-      });
-    });
-
-    diffBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        mpDiff = btn.dataset.mpDiff || 'easy';
-        diffBtns.forEach((b) => b.classList.toggle('selected', b === btn));
-      });
-    });
-
-    function prepareWorldBeforeStart() {
-      const storeObj = window.TC && window.TC.store;
-      if (!storeObj || !storeObj.data) return;
-
-      const startMoney = INITIAL_MONEY[mpDiff] ?? 500;
-      if (mpSource === 'new') {
-        storeObj.data.money = startMoney;
-        storeObj.data.deliveries = 0;
-        storeObj.data.earned = 0;
-        storeObj.data.mission = null;
-        storeObj.data.history = [];
-        storeObj.data.fleet = [];
-        storeObj.data.playerTruck = false;
-        storeObj.data.flashlight = false;
-      } else if (typeof storeObj.data.money !== 'number') {
-        storeObj.data.money = startMoney;
-      }
-
-      if (typeof storeObj.save === 'function') storeObj.save();
-    }
-
-    if (doCreateBtn) {
-      doCreateBtn.addEventListener('click', () => {
-        const mp = window.TC && window.TC.multiplayer;
-        if (!mp || typeof mp.hostRoom !== 'function') {
-          setFeedback('Módulo multiplayer indisponível.');
-          return;
-        }
-
-        applySourceRules();
-        prepareWorldBeforeStart();
-
-        const rawCode = (createCodeInput && createCodeInput.value.trim()) || '';
-        const code = (rawCode || ('TC-' + Math.random().toString(36).slice(2, 6))).toUpperCase();
-        const name = (createNameInput && createNameInput.value.trim()) || ('Sala ' + code);
-
-        if (typeof mp.setSharedMissionsMode === 'function' && optMissions) {
-          mp.setSharedMissionsMode(!!optMissions.checked);
-        }
-
-        mp.hostRoom(code, name);
-        lastGeneratedCode = code;
-
-        if (createdCodeEl) createdCodeEl.textContent = 'Código: ' + code;
-        if (lobbyBox) lobbyBox.classList.remove('hidden');
-        if (enterGameBtn) enterGameBtn.classList.remove('hidden');
-        renderRoster();
-        setFeedback('Sala "' + name + '" gerada com sucesso.');
-      });
-    }
-
-    if (copyCodeBtn) {
-      copyCodeBtn.addEventListener('click', async () => {
-        if (!lastGeneratedCode) return;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(lastGeneratedCode);
-            setFeedback('Código ' + lastGeneratedCode + ' copiado!');
-            return;
-          }
-        } catch (_) {}
-
-        const tmp = document.createElement('textarea');
-        tmp.value = lastGeneratedCode;
-        document.body.appendChild(tmp);
-        tmp.select();
-        document.execCommand('copy');
-        document.body.removeChild(tmp);
-        setFeedback('Código ' + lastGeneratedCode + ' copiado!');
-      });
-    }
-
-    function launchGame(diff) {
-      const setupEl = document.getElementById('setup');
-      const hudEl = document.getElementById('hud');
-      if (window.TC && typeof window.TC.beginMultiplayer === 'function') {
-        window.TC.beginMultiplayer(diff);
-      } else if (window.TC && typeof window.TC.startGame === 'function') {
-        if (setupEl) setupEl.classList.add('hidden');
-        if (hudEl) hudEl.classList.remove('hidden');
-        window.TC.startGame(diff);
-      }
-    }
-
-    if (enterGameBtn) {
-      enterGameBtn.addEventListener('click', () => {
-        prepareWorldBeforeStart();
-        launchGame(mpDiff);
-      });
-    }
-
-    if (doJoinBtn) {
-      doJoinBtn.addEventListener('click', () => {
-        const mp = window.TC && window.TC.multiplayer;
-        const code = (joinInput && joinInput.value.trim()) || '';
-        if (!code) {
-          setFeedback('Digite o código da sala para entrar.');
-          return;
-        }
-        if (!mp || typeof mp.joinRoom !== 'function') {
-          setFeedback('Módulo multiplayer indisponível.');
-          return;
-        }
-        mp.joinRoom(code);
-        setFeedback('Conectando à sala ' + code.toUpperCase() + '...');
-        setTimeout(() => {
-          launchGame(mpDiff);
-        }, 450);
-      });
-    }
-
-    applySourceRules();
-  })();
-</script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <script src="js/controls.js?v=8"></script>
+  <script src="js/store.js?v=8"></script>
+  <script src="js/art.js?v=8"></script>
+  <script src="js/art2.js?v=8"></script>
+  <script src="js/traffic.js?v=8"></script>
+  <script src="js/content.js?v=8"></script>
+  <script src="js/fleet.js?v=8"></script>
+  <script src="js/pc.js?v=8"></script>
+  <script src="js/game.js?v=8"></script>
+  <!-- convoy.js precisa carregar DEPOIS do game.js (ele embrulha o TC.startGame) -->
+  <script src="js/convoy.js?v=8"></script>
 </body>
-</html>
+    </html>
