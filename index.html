@@ -730,6 +730,17 @@
   })();
 </script>
 <script src="js/traffic.js"></script>
+<script>
+  (function () {
+    // Garante que TC.Traffic exista como construtor caso o traffic.js exponha apenas TC.createTraffic
+    const tc = window.TC || (window.TC = {});
+    if (typeof tc.Traffic !== 'function' && typeof tc.createTraffic === 'function') {
+      tc.Traffic = function Traffic(scene) {
+        return tc.createTraffic(scene);
+      };
+    }
+  })();
+</script>
 <script src="js/convoy.js"></script>
 <script src="js/fleet.js"></script>
 <script src="js/quest.js"></script>
