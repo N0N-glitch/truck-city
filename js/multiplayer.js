@@ -42,10 +42,11 @@
     },
     pendingLoadRoomId: '',
     statusMsg: '',
+    boundSceneEvents: false,
   };
 
   function getScene() {
-    const g = TC.game;
+    const g = TC && TC.game;
     if (!g || !g.scene) return null;
     if (typeof g.scene.getScene === 'function') {
       const s = g.scene.getScene('World');
@@ -58,17 +59,17 @@
   }
 
   function getLocalPlayerName() {
-    const s = TC.store && TC.store.data;
+    const s = TC && TC.store && TC.store.data;
     return (s && s.playerName && s.playerName.trim()) || 'Motorista';
   }
 
   function getLocalCompanyName() {
-    const s = TC.store && TC.store.data;
+    const s = TC && TC.store && TC.store.data;
     return (s && s.company && s.company.trim()) || 'Minha Transportadora';
   }
 
   function getLocalColor() {
-    const s = TC.store && TC.store.data;
+    const s = TC && TC.store && TC.store.data;
     return (s && s.characterColor) || '#2d7ff9';
   }
 
@@ -89,7 +90,7 @@
   }
 
   function buildRoomSnapshot() {
-    const storeData = TC.store && TC.store.data ? JSON.parse(JSON.stringify(TC.store.data)) : null;
+    const storeData = TC && TC.store && TC.store.data ? JSON.parse(JSON.stringify(TC.store.data)) : null;
     const sc = getScene();
     const truck = sc && sc.truck ? {
       seg: sc.truck.seg || state.truckState.seg || 'city',
@@ -132,13 +133,13 @@
     if (typeof snap.sharedMissions === 'boolean') {
       state.sharedMissions = snap.sharedMissions;
     }
-    if (snap.storeData && TC.store) {
+    if (snap.storeData && TC && TC.store) {
       TC.store.data = Object.assign({}, TC.store.data, snap.storeData);
       if (TC.store.data.mission && typeof TC.store.data.mission.timeLeft !== 'number') {
         const c = TC.store.contract && TC.store.contract(TC.store.data.mission.id);
         TC.store.data.mission.timeLeft = c ? c.time : 180;
       }
-      TC.store.save();
+      if (typeof TC.store.save === 'function') TC.store.save();
     }
     if (snap.truck) {
       state.truckState = Object.assign({}, state.truckState, snap.truck, {
@@ -158,7 +159,7 @@
         roomCompany: state.roomCompany,
         sharedTruck: state.sharedTruck,
         sharedMissions: state.sharedMissions,
-        storeData: TC.store && TC.store.data ? TC.store.data : null,
+        storeData: TC && TC.store && TC.store.data ? TC.store.data : null,
         truck: state.truckState,
       });
     }
@@ -238,6 +239,14 @@
     };
   }
 
+  function getPlayers() {
+    const list = [getLocalStatePayload()];
+    state.remotePlayers.forEach((rp) => {
+      if (rp && rp.data) list.push(rp.data);
+    });
+    return list;
+  }
+
   function broadcast(msg, excludeId) {
     state.clients.forEach((client, id) => {
       if (id === excludeId) return;
@@ -307,7 +316,7 @@
       container.setData('remotePlayer', id);
       container.on('pointerdown', (pointer) => {
         if (pointer.event) pointer.event.stopPropagation();
-        if (TC.ui && TC.ui.flash) {
+        if (TC && TC.ui && typeof TC.ui.flash === 'function') {
           TC.ui.flash((pData.name || 'Jogador') + (pData.driving ? ' (dirigindo)' : pData.indoor ? ' (no escritório)' : ''), 2000);
         }
       });
@@ -354,14 +363,18 @@
   function updateRemotePlayers() {
     const sc = getScene();
     if (!sc || !sc.seg) return;
+    if (!state.boundSceneEvents && sc.events && window.Phaser) {
+      sc.events.on(Phaser.Scenes.Events.POST_UPDATE, updateRemotePlayers);
+      state.boundSceneEvents = true;
+    }
     const localSeg = sc.seg.id;
     const localIndoor = !!sc.indoor;
 
-    state.remotePlayers.forEach((rp, id) => {
+    state.remotePlayers.forEach((rp) => {
       const p = rp.data;
       if (!p) return;
       if (!rp.sprite && sc.add) {
-        ensureRemoteVisual(sc, id, p);
+        ensureRemoteVisual(sc, p.id, p);
       }
       const sameSpace = (!!p.indoor === localIndoor) && (localIndoor || p.seg === localSeg);
       const showFoot = sameSpace && !p.driving;
@@ -427,7 +440,7 @@
         }
       }
 
-      if (state.sharedMissions && msg.storeData && TC.store) {
+      if (state.sharedMissions && msg.storeData && TC && TC.store) {
         TC.store.data = Object.assign({}, TC.store.data, {
           mission: msg.storeData.mission || null,
           money: typeof msg.storeData.money === 'number' ? msg.storeData.money : TC.store.data.money,
@@ -435,7 +448,7 @@
           earned: typeof msg.storeData.earned === 'number' ? msg.storeData.earned : TC.store.data.earned,
           history: Array.isArray(msg.storeData.history) ? msg.storeData.history : TC.store.data.history,
         });
-        TC.store.save();
+        if (typeof TC.store.save === 'function') TC.store.save();
       }
       updateHudBadge();
       if (state.open) renderModal();
@@ -486,13 +499,13 @@
     }
 
     if (msg.type === 'mission-sync') {
-      if (!state.sharedMissions || !TC.store) return;
+      if (!state.sharedMissions || !TC || !TC.store) return;
       TC.store.data.mission = msg.mission || null;
       if (typeof msg.money === 'number') TC.store.data.money = msg.money;
       if (typeof msg.deliveries === 'number') TC.store.data.deliveries = msg.deliveries;
       if (typeof msg.earned === 'number') TC.store.data.earned = msg.earned;
       if (Array.isArray(msg.history)) TC.store.data.history = msg.history;
-      TC.store.save();
+      if (typeof TC.store.save === 'function') TC.store.save();
       if (state.mode === 'hosting') {
         broadcast(msg, fromPeerId);
       }
@@ -500,10 +513,7 @@
   }
 
   function sendFullSyncToClient(conn) {
-    const players = [getLocalStatePayload()];
-    state.clients.forEach((c) => {
-      if (c.player) players.push(c.player);
-    });
+    const players = getPlayers();
     const sc = getScene();
     const truck = sc && sc.truck ? Object.assign({}, state.truckState, {
       seg: sc.truck.seg || state.truckState.seg || 'city',
@@ -526,7 +536,7 @@
         sharedMissions: state.sharedMissions,
         players,
         truck,
-        storeData: TC.store && TC.store.data ? {
+        storeData: TC && TC.store && TC.store.data ? {
           mission: TC.store.data.mission,
           money: TC.store.data.money,
           deliveries: TC.store.data.deliveries,
@@ -572,7 +582,7 @@
           roomCompany: state.roomCompany || getLocalCompanyName(),
           sharedTruck: state.sharedTruck,
           sharedMissions: state.sharedMissions,
-          players: Array.from(state.clients.values()).map((x) => x.player).filter(Boolean).concat([getLocalStatePayload()]),
+          players: getPlayers(),
           truck: state.truckState,
         });
         updateHudBadge();
@@ -756,7 +766,7 @@
         roomCompany: state.roomCompany || getLocalCompanyName(),
         sharedTruck: state.sharedTruck,
         sharedMissions: state.sharedMissions,
-        storeData: TC.store && TC.store.data ? {
+        storeData: TC && TC.store && TC.store.data ? {
           mission: TC.store.data.mission,
           money: TC.store.data.money,
           deliveries: TC.store.data.deliveries,
@@ -800,7 +810,7 @@
   function hasPersonalTruck() {
     if (!isActive()) return true;
     if (state.sharedTruck) return true;
-    const d = TC.store && TC.store.data;
+    const d = TC && TC.store && TC.store.data;
     return !!(d && d.playerTruck);
   }
 
@@ -869,7 +879,7 @@
   }
 
   function syncMission() {
-    if (!isActive() || !state.sharedMissions || !TC.store || !TC.store.data) return;
+    if (!isActive() || !state.sharedMissions || !TC || !TC.store || !TC.store.data) return;
     const payload = {
       type: 'mission-sync',
       mission: TC.store.data.mission || null,
@@ -916,16 +926,12 @@
     const savedRooms = readRoomSaves();
     const defaultCode = state.roomId || getSavedRoomCode() || ('TC-' + Math.random().toString(36).slice(2, 6).toUpperCase());
     const defaultName = state.roomName || getSavedRoomName() || 'Sala Trucker City';
-
-    const playersList = [getLocalStatePayload()];
-    state.remotePlayers.forEach((rp) => {
-      if (rp.data) playersList.push(rp.data);
-    });
+    const playersList = getPlayers();
 
     const savedRoomsHtml = savedRooms.length
       ? savedRooms.map((item) => {
         const dt = new Date(item.savedAt || Date.now()).toLocaleString('pt-BR');
-        const moneyFmt = TC.store && TC.store.fmt ? TC.store.fmt(item.storeData && item.storeData.money || 0) : '$ 0';
+        const moneyFmt = TC && TC.store && TC.store.fmt ? TC.store.fmt(item.storeData && item.storeData.money || 0) : '$ 0';
         const deliv = (item.storeData && item.storeData.deliveries) || 0;
         const activeTag = state.pendingLoadRoomId === item.roomId ? ' <span class="mp-tag">Selecionado</span>' : '';
         return (
@@ -1042,7 +1048,8 @@
     }
   });
 
-  TC.multiplayer = {
+  window.TC = window.TC || {};
+  window.TC.multiplayer = {
     open,
     close,
     hostRoom,
@@ -1055,6 +1062,7 @@
     getRoomCompany,
     getSpawnIndex,
     getLocalId,
+    getPlayers,
     hasPersonalTruck,
     canDriveTruck,
     getDriverName,
@@ -1067,13 +1075,6 @@
     saveRoomProgress,
     loadRoomProgressById,
   };
-
-  setTimeout(() => {
-    const sc = getScene();
-    if (sc && sc.events) {
-      sc.events.on(Phaser.Scenes.Events.POST_UPDATE, updateRemotePlayers);
-    }
-  }, 100);
 
   setInterval(sendLocalState, 60);
 })();
