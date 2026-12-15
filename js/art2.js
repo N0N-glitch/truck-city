@@ -1,34 +1,14 @@
 /* ============================================================
    TRUCK CITY - art2.js  (Fase 4A)
-   Mantém o visual antigo de terra, canteiro de obras,
-   guindaste, pedreira e serraria, e conecta createTextures
-   ao TC.art e window.ART sem alterar o game.js.
+   Texturas novas desenhadas uma única vez (otimização):
+   terra, canteiro de obras, guindaste, pedreira e serraria.
+   Depende de art.js (usa TC.art.mulberry32).
    ============================================================ */
 (function () {
   'use strict';
 
-  const TC = (window.TC = window.TC || {});
-  const existingArt = TC.art || {};
-  const nativeMulberry32 =
-    typeof existingArt.mulberry32 === 'function' ? existingArt.mulberry32 : null;
-
-  function fallbackRng(seed) {
-    let a = seed >>> 0;
-    return function () {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function getRng(seed) {
-    if (nativeMulberry32) {
-      return nativeMulberry32(seed);
-    }
-    return fallbackRng(seed);
-  }
+  const TC = window.TC;
+  const rng = TC.art.mulberry32;
 
   // Faixa zebrada (amarelo/preto) na borda de uma textura
   function hazard(g, x, y, w, h) {
@@ -40,7 +20,7 @@
 
   /* ---------- Terra batida (ladrilho 128x128) ---------- */
   function drawDirtTile(g) {
-    const r = getRng(17);
+    const r = rng(17);
     g.fillStyle(0x8c6e4b, 1);
     g.fillRect(0, 0, 128, 128);
     g.fillStyle(0x82643f, 1);
@@ -245,42 +225,11 @@
     hazard(g, 0, H - 10, W, 10);
   }
 
-  function makeTexture(scene, key, w, h, drawFn) {
-    if (!scene || !scene.textures || !scene.make || scene.textures.exists(key)) return;
-    const g = scene.make.graphics({ x: 0, y: 0, add: false });
-    drawFn(g, w, h);
-    g.generateTexture(key, w, h);
-    g.destroy();
-  }
-
-  function createTextures(scene) {
-    makeTexture(scene, 'tex-dirt', 128, 128, drawDirtTile);
-    makeTexture(scene, 'tex-site', 640, 420, drawSite);
-    makeTexture(scene, 'tex-crane', 220, 220, drawCrane);
-    makeTexture(scene, 'tex-quarry', 700, 280, drawQuarry);
-    makeTexture(scene, 'tex-sawmill', 700, 280, drawSawmill);
-
-    if (typeof existingArt.drawGrassTile === 'function') makeTexture(scene, 'tex-grass', 128, 128, existingArt.drawGrassTile);
-    if (typeof existingArt.drawAsphaltTile === 'function') makeTexture(scene, 'tex-asphalt', 128, 128, existingArt.drawAsphaltTile);
-    if (typeof existingArt.drawConcreteTile === 'function') makeTexture(scene, 'tex-concrete', 128, 128, existingArt.drawConcreteTile);
-    if (typeof existingArt.drawTree === 'function') makeTexture(scene, 'tex-tree', 72, 72, existingArt.drawTree);
-    if (typeof existingArt.drawRoom === 'function') makeTexture(scene, 'tex-room', 800, 560, existingArt.drawRoom);
-    if (typeof existingArt.drawWarehouse === 'function') makeTexture(scene, 'tex-warehouse', 440, 280, existingArt.drawWarehouse);
-  }
-
   TC.art2 = {
     drawDirtTile: drawDirtTile,
     drawSite: drawSite,
     drawCrane: drawCrane,
     drawQuarry: drawQuarry,
     drawSawmill: drawSawmill,
-    createTextures: createTextures,
   };
-
-  TC.art = Object.assign(existingArt, {
-    createTextures: createTextures,
-    mulberry32: nativeMulberry32 || fallbackRng,
-  });
-
-  window.ART = TC.art;
 })();
