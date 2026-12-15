@@ -20,7 +20,7 @@
   };
   const DIFF_KEY = 'truckcity.difficulty.v1';
 
-  const TC = (window.TC = {
+  const TC = (window.TC = Object.assign(window.TC || {}, {
     device: null,
     mobileMode: null,
     difficulty: DIFFICULTIES.easy,
@@ -32,9 +32,9 @@
       wheel: 0,
       action: false,
     },
-    ui: {},
-    startGame: function () { console.error('game.js não foi carregado.'); },
-  });
+    ui: (window.TC && window.TC.ui) || {},
+    startGame: (window.TC && window.TC.startGame) || function () { console.error('game.js não foi carregado.'); },
+  }));
 
   TC.consumeAction = function () {
     const a = TC.input.action;
@@ -90,6 +90,7 @@
 
   let selectedGameMode = 'adventure';
   let selectedProfileColor = '#2d7ff9';
+
   function profileData() {
     const d = TC.store && TC.store.data;
     return d || {
@@ -98,20 +99,28 @@
       characterColor: localStorage.getItem('truckcity.profile.color') || '#2d7ff9',
     };
   }
+
   function renderProfile() {
     const d = profileData();
-    $('#profile-player').value = d.playerName || 'Jogador';
-    $('#profile-company').value = d.company || 'Transportes Aurora';
+    const playerInput = $('#profile-player');
+    const companyInput = $('#profile-company');
+    const colorsBox = $('#profile-colors');
+
+    if (playerInput) playerInput.value = d.playerName || 'Jogador';
+    if (companyInput) companyInput.value = d.company || 'Transportes Aurora';
     selectedProfileColor = d.characterColor || '#2d7ff9';
-    const colors = TC.store && TC.store.CHARACTER_COLORS ? TC.store.CHARACTER_COLORS : [
-      { color: '#2d7ff9', name: 'Azul' }, { color: '#ef4444', name: 'Vermelho' },
-      { color: '#22c55e', name: 'Verde' }, { color: '#f59e0b', name: 'Amarelo' },
-      { color: '#a855f7', name: 'Roxo' }, { color: '#ec4899', name: 'Rosa' },
-    ];
-    $('#profile-colors').innerHTML = '<legend>Cor do personagem</legend>' + colors.map((c) =>
-      '<button type="button" class="color-choice' + (c.color === selectedProfileColor ? ' selected' : '') +
-      '" style="background:' + c.color + '" data-profile-color="' + c.color + '" title="' + c.name + '" aria-label="' + c.name + '"></button>'
-    ).join('');
+
+    if (colorsBox) {
+      const colors = TC.store && TC.store.CHARACTER_COLORS ? TC.store.CHARACTER_COLORS : [
+        { color: '#2d7ff9', name: 'Azul' }, { color: '#ef4444', name: 'Vermelho' },
+        { color: '#22c55e', name: 'Verde' }, { color: '#f59e0b', name: 'Amarelo' },
+        { color: '#a855f7', name: 'Roxo' }, { color: '#ec4899', name: 'Rosa' },
+      ];
+      colorsBox.innerHTML = '<legend>Cor do personagem</legend>' + colors.map((c) =>
+        '<button type="button" class="color-choice' + (c.color === selectedProfileColor ? ' selected' : '') +
+        '" style="background:' + c.color + '" data-profile-color="' + c.color + '" title="' + c.name + '" aria-label="' + c.name + '"></button>'
+      ).join('');
+    }
   }
 
   function savedDifficulty() {
@@ -131,6 +140,7 @@
     });
     document.querySelectorAll('.diff-tag').forEach((tag) => {
       const d = DIFFICULTIES[tag.dataset.for];
+      if (!d) return;
       const ready = MAPS[d.map].ready;
       tag.textContent = ready ? '' : 'Mapa expandido em desenvolvimento · por enquanto usa o mapa clássico';
       tag.classList.toggle('hidden', ready);
@@ -143,19 +153,23 @@
     refreshDifficultyUi();
     showStep(el.stepDifficulty);
   }
+
   function openProfile(device, mode) {
     pending.device = device;
     pending.mode = mode;
     renderProfile();
-    showStep(el.stepProfile);
+    if (el.stepProfile) showStep(el.stepProfile);
+    else openDifficulty(device, mode);
   }
 
   document.querySelectorAll('[data-device]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.device === 'pc') {
         openProfile('pc', null);
-      } else {
+      } else if (el.stepMobile) {
         showStep(el.stepMobile);
+      } else {
+        openProfile('mobile', 'buttons');
       }
     });
   });
@@ -164,56 +178,87 @@
     btn.addEventListener('click', () => openProfile('mobile', btn.dataset.mode));
   });
 
-  $('#profile-colors').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-profile-color]');
-    if (!b) return;
-    selectedProfileColor = b.dataset.profileColor;
-    document.querySelectorAll('[data-profile-color]').forEach((x) => x.classList.toggle('selected', x === b));
-  });
-  $('#btn-profile-save').addEventListener('click', () => {
-    const player = $('#profile-player').value;
-    const company = $('#profile-company').value;
-    let result;
-    if (TC.store && TC.store.setProfile) result = TC.store.setProfile(player, company);
-    else {
-      if (player.trim().length < 2 || company.trim().length < 3) result = { ok: false, msg: 'Preencha nome do jogador e construtora.' };
+  const profileColorsEl = $('#profile-colors');
+  if (profileColorsEl) {
+    profileColorsEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-profile-color]');
+      if (!b) return;
+      selectedProfileColor = b.dataset.profileColor;
+      document.querySelectorAll('[data-profile-color]').forEach((x) => x.classList.toggle('selected', x === b));
+    });
+  }
+
+  const btnProfileSave = $('#btn-profile-save');
+  if (btnProfileSave) {
+    btnProfileSave.addEventListener('click', () => {
+      const playerInput = $('#profile-player');
+      const companyInput = $('#profile-company');
+      const player = playerInput ? playerInput.value : 'Jogador';
+      const company = companyInput ? companyInput.value : 'Transportes Aurora';
+      let result;
+      if (TC.store && TC.store.setProfile) result = TC.store.setProfile(player, company);
       else {
-        try {
-          localStorage.setItem('truckcity.profile.player', player.trim());
-          localStorage.setItem('truckcity.profile.company', company.trim());
-        } catch (_) {}
-        result = { ok: true };
+        if (player.trim().length < 2 || company.trim().length < 3) result = { ok: false, msg: 'Preencha nome do jogador e construtora.' };
+        else {
+          try {
+            localStorage.setItem('truckcity.profile.player', player.trim());
+            localStorage.setItem('truckcity.profile.company', company.trim());
+          } catch (_) {}
+          result = { ok: true };
+        }
       }
-    }
-    if (!result.ok) { alert(result.msg); return; }
-    if (TC.store && TC.store.data) {
-      TC.store.data.characterColor = selectedProfileColor;
-      if (TC.store.data.characterColorsOwned.indexOf(selectedProfileColor) === -1) TC.store.data.characterColorsOwned.push(selectedProfileColor);
-      TC.store.touch();
-      TC.store.save();
-    } else {
-      try { localStorage.setItem('truckcity.profile.color', selectedProfileColor); } catch (_) {}
-    }
-    showStep(el.stepGameMode);
-  });
-  $('#btn-profile-back').addEventListener('click', () => {
-    showStep(pending.device === 'mobile' ? el.stepMobile : el.stepDevice);
-  });
+      if (!result.ok) { alert(result.msg); return; }
+      if (TC.store && TC.store.data) {
+        TC.store.data.characterColor = selectedProfileColor;
+        if (!Array.isArray(TC.store.data.characterColorsOwned)) TC.store.data.characterColorsOwned = [];
+        if (TC.store.data.characterColorsOwned.indexOf(selectedProfileColor) === -1) TC.store.data.characterColorsOwned.push(selectedProfileColor);
+        if (typeof TC.store.touch === 'function') TC.store.touch();
+        if (typeof TC.store.save === 'function') TC.store.save();
+      } else {
+        try { localStorage.setItem('truckcity.profile.color', selectedProfileColor); } catch (_) {}
+      }
+      if (el.stepGameMode) showStep(el.stepGameMode);
+      else openDifficulty(pending.device, pending.mode);
+    });
+  }
+
+  const btnProfileBack = $('#btn-profile-back');
+  if (btnProfileBack) {
+    btnProfileBack.addEventListener('click', () => {
+      showStep(pending.device === 'mobile' ? el.stepMobile : el.stepDevice);
+    });
+  }
+
   document.querySelectorAll('[data-game-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       selectedGameMode = btn.dataset.gameMode;
       document.querySelectorAll('[data-game-mode]').forEach((x) => x.classList.toggle('selected', x === btn));
       const multiplayer = selectedGameMode === 'multiplayer';
-      $('#mode-copy').innerHTML = multiplayer
-        ? '<b>Até 3 jogadores</b><span>Crie uma sala ou entre por código. O host controla a regra da partida e até 2 convidados podem participar.</span>'
-        : '<b>Modo clássico solo</b><span>Continue sua carreira no mapa selecionado e mantenha seu save pessoal.</span>';
+      const copyEl = $('#mode-copy');
+      if (copyEl) {
+        copyEl.innerHTML = multiplayer
+          ? '<b>Multiplayer</b><span>Crie uma sala ou entre por código para jogar com amigos.</span>'
+          : '<b>Modo aventura</b><span>Jogue sua carreira no mapa e mantenha seu progresso salvo.</span>';
+      }
     });
   });
-  $('#btn-mode-continue').addEventListener('click', () => {
-    if (selectedGameMode === 'multiplayer') showStep(el.stepMultiplayer);
-    else openDifficulty(pending.device, pending.mode);
-  });
-  $('#btn-mode-back').addEventListener('click', () => showStep(el.stepProfile));
+
+  const btnModeContinue = $('#btn-mode-continue');
+  if (btnModeContinue) {
+    btnModeContinue.addEventListener('click', () => {
+      if (selectedGameMode === 'multiplayer' && el.stepMultiplayer) {
+        if (typeof TC.switchMpTab === 'function') TC.switchMpTab('create');
+        showStep(el.stepMultiplayer);
+      } else {
+        openDifficulty(pending.device, pending.mode);
+      }
+    });
+  }
+
+  const btnModeBack = $('#btn-mode-back');
+  if (btnModeBack) {
+    btnModeBack.addEventListener('click', () => showStep(el.stepProfile || el.stepDevice));
+  }
 
   document.querySelectorAll('[data-diff]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -224,15 +269,19 @@
     });
   });
 
-  $('#btn-back').addEventListener('click', () => showStep(el.stepDevice));
+  const btnBack = $('#btn-back');
+  if (btnBack) btnBack.addEventListener('click', () => showStep(el.stepDevice));
 
-  $('#btn-diff-back').addEventListener('click', () => {
-    showStep(el.stepGameMode);
-  });
-  $('#btn-mp-back').addEventListener('click', () => {
-    if (TC.multiplayer) TC.multiplayer.disconnect();
-    showStep(el.stepGameMode);
-  });
+  const btnDiffBack = $('#btn-diff-back');
+  if (btnDiffBack) btnDiffBack.addEventListener('click', () => showStep(el.stepGameMode || el.stepDevice));
+
+  const btnMpBack = $('#btn-mp-back');
+  if (btnMpBack) {
+    btnMpBack.addEventListener('click', () => {
+      if (TC.multiplayer && typeof TC.multiplayer.disconnect === 'function') TC.multiplayer.disconnect();
+      showStep(el.stepGameMode || el.stepDevice);
+    });
+  }
 
   function begin(device, mode, diffId) {
     TC.device = device;
@@ -240,21 +289,23 @@
     TC.difficulty = DIFFICULTIES[diffId] || DIFFICULTIES.easy;
 
     document.body.classList.add(device === 'mobile' ? 'is-mobile' : 'is-pc');
-    el.setup.classList.add('hidden');
-    el.hud.classList.remove('hidden');
+    if (el.setup) el.setup.classList.add('hidden');
+    if (el.hud) el.hud.classList.remove('hidden');
 
     if (device === 'mobile') {
-      el.controls.classList.remove('hidden');
-      el.controls.classList.add('mode-' + mode);
+      if (el.controls) {
+        el.controls.classList.remove('hidden');
+        el.controls.classList.add('mode-' + mode);
+      }
       document.body.classList.add('mode-' + mode);
-      el.help.textContent = 'Toque no mapa para andar. Aproxime-se de portas e objetos para interagir.';
+      if (el.help) el.help.textContent = 'Toque no mapa para andar. Aproxime-se de portas e objetos para interagir.';
     } else {
-      el.help.textContent = 'WASD/Setas: andar e dirigir · E ou Espaço: interagir · Clique: andar até o ponto';
+      if (el.help) el.help.textContent = 'WASD/Setas: andar e dirigir · E ou Espaço: interagir · Clique: andar até o ponto';
     }
 
-    TC.startGame();
-
+    if (typeof TC.startGame === 'function') TC.startGame(diffId);
   }
+
   TC.beginMultiplayer = function (diffId) {
     begin(pending.device || 'pc', pending.mode, diffId || 'easy');
   };
@@ -275,188 +326,4 @@
     btn.addEventListener('lostpointercapture', release);
   }
 
-  document.querySelectorAll('[data-hold]').forEach((btn) => bindHold(btn, btn.dataset.hold));
-
-  el.action.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    TC.input.action = true;
-  });
-
-  const WHEEL_MAX = Math.PI * 0.75;
-  const wheel = { angle: 0, held: false, pointerId: null, lastA: 0 };
-
-  function pointerAngle(e) {
-    const r = el.wheelWrap.getBoundingClientRect();
-    return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
-  }
-
-  el.wheelWrap.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    wheel.held = true;
-    wheel.pointerId = e.pointerId;
-    try { el.wheelWrap.setPointerCapture(e.pointerId); } catch (_) {}
-    wheel.lastA = pointerAngle(e);
-  });
-
-  el.wheelWrap.addEventListener('pointermove', (e) => {
-    if (!wheel.held || e.pointerId !== wheel.pointerId) return;
-    const a = pointerAngle(e);
-    let d = a - wheel.lastA;
-    if (d > Math.PI) d -= Math.PI * 2;
-    if (d < -Math.PI) d += Math.PI * 2;
-    wheel.angle = clamp(wheel.angle + d, -WHEEL_MAX, WHEEL_MAX);
-    wheel.lastA = a;
-  });
-
-  const releaseWheel = (e) => {
-    if (e.pointerId === wheel.pointerId) {
-      wheel.held = false;
-      wheel.pointerId = null;
-    }
-  };
-  el.wheelWrap.addEventListener('pointerup', releaseWheel);
-  el.wheelWrap.addEventListener('pointercancel', releaseWheel);
-  el.wheelWrap.addEventListener('lostpointercapture', releaseWheel);
-
-  const cache = {};
-  function setText(key, node, value) {
-    if (cache[key] !== value) {
-      cache[key] = value;
-      node.textContent = value;
-    }
-  }
-
-  TC.ui.setMoney = function (text) { setText('money', el.money, text); };
-
-  TC.ui.setHud = function (line, status) {
-    setText('line', el.line, line);
-    setText('status', el.status, status || '');
-  };
-
-  let flashTimer = null;
-  TC.ui.flash = function (text, ms) {
-    el.msg.textContent = text;
-    el.msg.classList.add('show');
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => el.msg.classList.remove('show'), ms || 2200);
-  };
-
-  TC.ui.banner = function (title, sub) {
-    el.bannerTitle.textContent = title;
-    el.bannerSub.textContent = sub || '';
-    el.banner.classList.remove('show');
-    void el.banner.offsetWidth;
-    el.banner.classList.add('show');
-  };
-
-  TC.ui.setMission = function (info) {
-    if (!info) {
-      if (cache.missionOn) {
-        el.mission.classList.add('hidden');
-        cache.missionOn = false;
-      }
-      return;
-    }
-    if (!cache.missionOn) {
-      el.mission.classList.remove('hidden');
-      cache.missionOn = true;
-    }
-    setText('mTitle', el.mTitle, info.title);
-    setText('mStep', el.mStep, info.step);
-    setText('mTime', el.mTime, info.time || '');
-    const cls = 'm-time ' + (info.timeClass || '');
-    if (cache.mTimeCls !== cls) {
-      cache.mTimeCls = cls;
-      el.mTime.className = cls;
-    }
-    if (info.progress == null) {
-      if (cache.progOn) {
-        el.mProg.classList.add('hidden');
-        cache.progOn = false;
-      }
-    } else {
-      if (!cache.progOn) {
-        el.mProg.classList.remove('hidden');
-        cache.progOn = true;
-      }
-      const w = Math.round(clamp(info.progress, 0, 1) * 100) + '%';
-      if (cache.progW !== w) {
-        cache.progW = w;
-        el.mProgBar.style.width = w;
-      }
-      setText('mProgLabel', el.mProgLabel, info.progressLabel || '');
-    }
-  };
-
-  TC.ui.setNav = function (info) {
-    if (!info) {
-      if (cache.navOn) {
-        el.mNav.classList.add('hidden');
-        cache.navOn = false;
-      }
-      return;
-    }
-    if (!cache.navOn) {
-      el.mNav.classList.remove('hidden');
-      cache.navOn = true;
-    }
-    const deg = Math.round((info.angle * 180) / Math.PI);
-    if (cache.navDeg !== deg) {
-      cache.navDeg = deg;
-      el.navArrow.style.transform = 'rotate(' + deg + 'deg)';
-    }
-    setText('navDist', el.navDist, info.dist);
-  };
-
-  let summaryTimer = null;
-  TC.ui.showSummary = function (html) {
-    el.summary.innerHTML = html;
-    el.summary.classList.remove('hidden');
-    clearTimeout(summaryTimer);
-    summaryTimer = setTimeout(() => el.summary.classList.add('hidden'), 10000);
-  };
-  el.summary.addEventListener('click', (e) => {
-    if (e.target.closest('[data-close]')) {
-      clearTimeout(summaryTimer);
-      el.summary.classList.add('hidden');
-    }
-  });
-
-  TC.ui.setAction = function (info) {
-    if (!info) {
-      if (cache.actionOn) {
-        el.action.classList.remove('show');
-        cache.actionOn = false;
-      }
-      return;
-    }
-    setText('actionLabel', el.actionLabel, info.label);
-    if (!cache.actionOn) {
-      el.action.classList.add('show');
-      cache.actionOn = true;
-    }
-  };
-
-  TC.ui.resetInputs = function () {
-    Object.keys(TC.input).forEach((k) => { if (k !== 'action') TC.input[k] = 0; });
-    document.querySelectorAll('[data-hold]').forEach((b) => b.classList.remove('active'));
-    wheel.held = false;
-    wheel.angle = 0;
-  };
-
-  TC.ui.setDriving = function (driving) {
-    el.controls.classList.toggle('is-driving', driving);
-    document.body.classList.toggle('is-driving', driving);
-    TC.ui.resetInputs();
-  };
-
-  TC.ui.update = function (dt) {
-    if (TC.mobileMode !== 'wheel') return;
-    if (!wheel.held && wheel.angle !== 0) {
-      const step = 5 * dt;
-      wheel.angle = Math.abs(wheel.angle) <= step ? 0 : wheel.angle - Math.sign(wheel.angle) * step;
-    }
-    TC.input.wheel = wheel.angle / WHEEL_MAX;
-    el.wheel.style.transform = 'rotate(' + wheel.angle + 'rad)';
-  };
-})();
+  document.querySelectorAll
