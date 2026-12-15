@@ -8,7 +8,11 @@
   'use strict';
 
   const TC = (window.TC = window.TC || {});
-  const fallbackRng = function (seed) {
+  const existingArt = TC.art || {};
+  const nativeMulberry32 =
+    typeof existingArt.mulberry32 === 'function' ? existingArt.mulberry32 : null;
+
+  function fallbackRng(seed) {
     let a = seed >>> 0;
     return function () {
       a = (a + 0x6d2b79f5) >>> 0;
@@ -17,11 +21,11 @@
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-  };
+  }
 
   function getRng(seed) {
-    if (TC.art && typeof TC.art.mulberry32 === 'function') {
-      return TC.art.mulberry32(seed);
+    if (nativeMulberry32) {
+      return nativeMulberry32(seed);
     }
     return fallbackRng(seed);
   }
@@ -250,19 +254,18 @@
   }
 
   function createTextures(scene) {
-    const baseArt = TC.art || {};
     makeTexture(scene, 'tex-dirt', 128, 128, drawDirtTile);
     makeTexture(scene, 'tex-site', 640, 420, drawSite);
     makeTexture(scene, 'tex-crane', 220, 220, drawCrane);
     makeTexture(scene, 'tex-quarry', 700, 280, drawQuarry);
     makeTexture(scene, 'tex-sawmill', 700, 280, drawSawmill);
 
-    if (typeof baseArt.drawGrassTile === 'function') makeTexture(scene, 'tex-grass', 128, 128, baseArt.drawGrassTile);
-    if (typeof baseArt.drawAsphaltTile === 'function') makeTexture(scene, 'tex-asphalt', 128, 128, baseArt.drawAsphaltTile);
-    if (typeof baseArt.drawConcreteTile === 'function') makeTexture(scene, 'tex-concrete', 128, 128, baseArt.drawConcreteTile);
-    if (typeof baseArt.drawTree === 'function') makeTexture(scene, 'tex-tree', 72, 72, baseArt.drawTree);
-    if (typeof baseArt.drawRoom === 'function') makeTexture(scene, 'tex-room', 800, 560, baseArt.drawRoom);
-    if (typeof baseArt.drawWarehouse === 'function') makeTexture(scene, 'tex-warehouse', 440, 280, baseArt.drawWarehouse);
+    if (typeof existingArt.drawGrassTile === 'function') makeTexture(scene, 'tex-grass', 128, 128, existingArt.drawGrassTile);
+    if (typeof existingArt.drawAsphaltTile === 'function') makeTexture(scene, 'tex-asphalt', 128, 128, existingArt.drawAsphaltTile);
+    if (typeof existingArt.drawConcreteTile === 'function') makeTexture(scene, 'tex-concrete', 128, 128, existingArt.drawConcreteTile);
+    if (typeof existingArt.drawTree === 'function') makeTexture(scene, 'tex-tree', 72, 72, existingArt.drawTree);
+    if (typeof existingArt.drawRoom === 'function') makeTexture(scene, 'tex-room', 800, 560, existingArt.drawRoom);
+    if (typeof existingArt.drawWarehouse === 'function') makeTexture(scene, 'tex-warehouse', 440, 280, existingArt.drawWarehouse);
   }
 
   TC.art2 = {
@@ -274,9 +277,9 @@
     createTextures: createTextures,
   };
 
-  TC.art = Object.assign(TC.art || {}, {
+  TC.art = Object.assign(existingArt, {
     createTextures: createTextures,
-    mulberry32: getRng,
+    mulberry32: nativeMulberry32 || fallbackRng,
   });
 
   window.ART = TC.art;
