@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const TC = window.TC || (window.TC = {});
+  const TC = window.TC;
 
   const MAX_CARS = 12;
 
@@ -222,4 +222,3 @@
     };
   };
 })();
-
